@@ -96,18 +96,33 @@ async function handlePendingTrade(tx: TransactionLike): Promise<void> {
     // wrapped separately from the description so a failed projection fetch
     // degrades the alert rather than losing it.
     const what = await describeTrade(tx).catch(() => "could not read the offer");
+    // TWO-SIDED verdict, per Filip's rule that a trade must have at least equal
+    // value to both parties. The rival roster is public, so we score their side
+    // too and carry our gain, their gain, the edge and the specific block into
+    // the alert. This is the whole point of the trades session on 2026-08-30: a
+    // one-sided "we gain 26" number accepted a trade that gained them 90, and a
+    // shitty-trade prober lives in exactly that gap.
     let verdict = "";
+    let detail: Record<string, unknown> = { transaction_id: tx.transaction_id, shadow: true };
     try {
-      const { evaluateTransactionForUs } = await import("./analysis/trade-live.ts");
-      const res = await evaluateTransactionForUs(tx);
+      const { evaluateTransactionTwoSided } = await import("./analysis/trade-live.ts");
+      const res = await evaluateTransactionTwoSided(tx);
       verdict = res.summary;
+      detail = {
+        ...detail,
+        verdict: res.evaluation.verdict,
+        ourGain: res.evaluation.ourGain,
+        theirGain: res.evaluation.theirGain,
+        edge: res.evaluation.edge,
+        reason: res.evaluation.fairnessBlocks[0] ?? res.evaluation.railBlocks[0] ?? res.evaluation.reasons[0] ?? "",
+        theirRosterId: res.theirRosterId,
+      };
     } catch (err) {
-      verdict = `(could not evaluate: ${err instanceof Error ? err.message : String(err)})`;
+      verdict = `(could not evaluate two-sided: ${err instanceof Error ? err.message : String(err)})`;
     }
     logEvent("coach", "trade-shadow", `Pending trade ${tx.transaction_id} involves us; SHADOW MODE, acting on nothing. ${what}`, {
-      transaction_id: tx.transaction_id,
-      shadow: true,
-      verdict,
+      ...detail,
+      summary: verdict,
     });
     await sendAlert(
       "Trade offer pending (coach is in shadow mode)",
