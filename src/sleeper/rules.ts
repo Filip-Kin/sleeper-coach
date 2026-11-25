@@ -47,10 +47,17 @@ export function gameOff(status: string | null | undefined): boolean {
   const s = (status ?? "").trim().toLowerCase();
   return s === "canceled" || s === "cancelled" || s === "postponed";
 }
+/** No game lasts this long. Past it a row the feed still shows as neither
+ *  waiting nor over is a row with a status this code does not know (the
+ *  feed's values are undocumented; `pre_game` and `complete` are the two
+ *  seen), not a game that locks anything. */
+export const MAX_GAME_MS = 6 * 3_600_000;
 /** The games being played right now: neither waiting to start, nor over,
- *  nor off. */
-export function gamesInProgress<G extends { status: string }>(games: G[]): G[] {
-  return games.filter((g) => !gameOff(g.status) && g.status !== "pre_game" && g.status !== "complete");
+ *  nor off. With `now`, a row more than MAX_GAME_MS past its kickoff is not
+ *  one: an unknown status must not read as a game in progress for ever. */
+export function gamesInProgress<G extends { status: string; startTime?: number }>(games: G[], now?: number): G[] {
+  return games.filter((g) => !gameOff(g.status) && g.status !== "pre_game" && g.status !== "complete"
+    && (now === undefined || !(Number(g.startTime) > 0) || now < Number(g.startTime) + MAX_GAME_MS));
 }
 /** Sleeper refuses roster_update_reserve while a game is in progress ("must
  *  wait until this week's games are complete"), and only then: between two

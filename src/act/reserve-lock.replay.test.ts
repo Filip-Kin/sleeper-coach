@@ -54,6 +54,9 @@ interface World {
   games: ScheduleGame[];
   /** How far the scores feed lags the field. */
   feedLag: number;
+  /** How long a pass takes between its two slate reads. */
+  passTakes: number;
+  slateReads: number;
   tokenDown: (t: number) => boolean;
   drops: { at: number; ids: string[] }[];
   reserveWrites: { at: number; reserve: string[]; refused: boolean }[];
@@ -80,7 +83,10 @@ function io(w: World): ReserveIo {
     league: async () => ({ settings: S, roster_positions: LEAGUE.rosterPositions, scoring_settings: {} }) as Awaited<ReturnType<ReserveIo["league"]>>,
     rosterView: async () => buildRosterView(rosterOf(w)),
     nflState: async () => ({ week: 12, season: "2026" }),
-    weekSchedule: async () => w.games.map((g) => ({ ...g, status: statusAt(g, w.clock - w.feedLag) })),
+    weekSchedule: async () => {
+      const t = w.clock - w.feedLag + (w.slateReads++ % 2 ? w.passTakes : 0);
+      return w.games.map((g) => ({ ...g, status: statusAt(g, t) }));
+    },
     snapshot: async () => ({ ourRosterId: 3, rosterOf: new Map([[3, railOf(w)]]), playerById: new Map() }),
     scheduleContext: async () => ({ upcomingWeeks: [12, 13, 14, 15], remainingWeeks: 4, headToHeadRemaining: 1 }),
     currentStarters: async () => mine.starters,
@@ -109,7 +115,7 @@ function io(w: World): ReserveIo {
 
 const STORE = `${tmpdir()}/sleeper-coach-test/reserve-lock-replay-${process.pid}.json`;
 function world(over: Partial<World> = {}): World {
-  return { clock: 0, players: [...mine.players], reserve: [...mine.reserve], games: GAMES, feedLag: 0, tokenDown: () => false, drops: [], reserveWrites: [], events: [], alerts: [], ...over };
+  return { clock: 0, players: [...mine.players], reserve: [...mine.reserve], games: GAMES, feedLag: 0, passTakes: 0, slateReads: 0, tokenDown: () => false, drops: [], reserveWrites: [], events: [], alerts: [], ...over };
 }
 /** The daemon's poll, every ninety seconds from `from` until `to`. */
 async function run(w: World, from: number, to: number, each?: (t: number) => void): Promise<void> {
@@ -117,6 +123,7 @@ async function run(w: World, from: number, to: number, each?: (t: number) => voi
   const refuse = async (): Promise<Record<string, unknown>> => { throw new Error("the replay makes no network call"); };
   for (let t = from; t <= to; t += POLL) {
     w.clock = t;
+    w.slateReads = 0;
     await reconcileReserve({ gql: refuse, tokenReady: async () => !w.tokenDown(t), now: t, intents, io: io(w) });
     each?.(t);
   }
@@ -216,6 +223,21 @@ describe("2026-11-25: a look during Wednesday night's game", () => {
     expect(done.at).toBeLessThanOrEqual(WED_GAME_OVER + 2 * MIN + LOCK_RETRY_MS + POLL);
     expect(of(w, "ir-activate-failed")).toEqual([]);
     expect(w.alerts).toEqual([]);
+  });
+});
+
+describe("a kickoff during the pass that would cut", () => {
+  test("the slate is read again right before the drop: the game has started, Johnson is not cut for a write Sleeper refuses", async () => {
+    // The confirming look comes at 19:58:30 and its own reads take two minutes.
+    const w = world({ passTakes: 2 * MIN, tokenDown: (t) => t >= et(25, 18, 20) && t < et(25, 19, 58) });
+    await run(w, et(25, 17, 30), et(26, 12, 59));
+    expect(w.drops.filter((d) => d.at < WED_GAME_OVER)).toEqual([]);
+    expect(w.reserveWrites.filter((r) => r.refused)).toEqual([]);
+    expect(of(w, "ir-activate-deferred").length).toBe(1);
+    expect(of(w, "ir-activate-deferred")[0]!.at).toBe(et(25, 19, 58, 30));
+    expect(w.drops.length).toBe(1);
+    expect(w.reserveWrites.length).toBe(1);
+    expect(w.reserveWrites[0]!.at).toBeLessThanOrEqual(WED_GAME_OVER + LOCK_RETRY_MS + POLL);
   });
 });
 

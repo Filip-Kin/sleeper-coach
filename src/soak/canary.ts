@@ -263,7 +263,7 @@ export async function observe(now = Date.now()): Promise<CanaryObservations> {
         // A game in progress: Sleeper takes no reserve write, so a stale
         // man is the reconciler's to move on its first look after the game
         // (2026-11-25), and a freeze would stop that look.
-        const live = gamesInProgress(slate);
+        const live = gamesInProgress(slate, now);
         if (live.length) for (const m of staleMen) staleHeld.push({ name: m.name, until: now + 2 * LOCK_RETRY_MS, why: `${live.map((g) => `${g.away}@${g.home}`).join(", ")} in progress and Sleeper locks reserve until no game is` });
       } catch (err) {
         console.error(`[canary] week ${state.week} kickoffs unreadable (${err instanceof Error ? err.message : String(err)}); the schedule check reads the full window`);

@@ -243,6 +243,12 @@ export class ReserveDeferrals {
   unlocked(playerId: string): void {
     this.lockedSince.delete(playerId);
   }
+  /** Nobody is stale on IR: every stretch and refusal count is over, however
+   *  the man left (a hand move, a tag that changed back). */
+  settled(): void {
+    this.lockedSince.clear();
+    this.refusals.clear();
+  }
   /** Sleeper refused the write as locked although the slate showed no game
    *  in progress (a kickoff between the read and the write, a feed that
    *  lags). Ten minutes, doubling to an hour while it keeps refusing, so a
@@ -392,7 +398,7 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
   const view = deps.view ?? (await io.rosterView());
   const stale = staleReserve(view, league.settings);
   const first = stale[0];
-  if (!first) { reserveHold = null; reserveLock = null; return null; }
+  if (!first) { reserveHold = null; reserveLock = null; deferrals.settled(); return null; }
   if (deferrals.deferred(first.playerId, now)) return null;
 
   const froze = io.freezeState();
@@ -414,8 +420,10 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
   // Sleeper refuses reserve writes while a game is in progress, and only
   // then. The decision below is made all the same (the hold, the two looks);
   // only the writes wait, checked before anyone is dropped so a lock never
-  // costs a player for nothing.
-  const live = gamesInProgress(schedule ?? []);
+  // costs a player for nothing. A row still "in progress" six hours past
+  // its kickoff is a status the feed never showed before, not a lock: the
+  // write decides, and a refusal backs off (deferRefused).
+  const live = gamesInProgress(schedule ?? [], now);
   const locked = live.length > 0;
   if (locked) reserveLock = { playerId: first.playerId, name: first.name, until: now + LOCK_RETRY_MS + LOCK_SLACK_MS };
   else { reserveLock = null; deferrals.unlocked(first.playerId); }
@@ -518,15 +526,22 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
   // write. The intent stays on disk (the invariant and the boot canary read
   // it), the next look is in ten minutes, and the first one that finds no
   // game in progress writes. One log line per locked stretch.
-  if (locked) {
-    const retryAt = now + LOCK_RETRY_MS;
+  const waitForGame = (on: ScheduleGame[]): null => {
+    reserveLock = { playerId: plan.playerId, name: plan.name, until: now + LOCK_RETRY_MS + LOCK_SLACK_MS };
     if (deferrals.deferLocked(plan.playerId, now)) {
-      logEvent("coach", "ir-activate-deferred", `${plan.name} needs to come off IR; ${live.map((g) => `${g.away}@${g.home}`).join(", ")} in progress and Sleeper locks reserve until no game is. Looking again every ${LOCK_RETRY_MS / 60_000} minutes.`, { player: plan.playerId, week, inProgress: live.map((g) => g.gameId), retryAt });
+      logEvent("coach", "ir-activate-deferred", `${plan.name} needs to come off IR; ${on.map((g) => `${g.away}@${g.home}`).join(", ")} in progress and Sleeper locks reserve until no game is. Looking again every ${LOCK_RETRY_MS / 60_000} minutes.`, { player: plan.playerId, week, inProgress: on.map((g) => g.gameId), retryAt: now + LOCK_RETRY_MS });
     }
     return null;
-  }
+  };
+  if (locked) return waitForGame(live);
 
   if (plan.drop) {
+    // The slate was read before the plan's own reads; a game that kicked
+    // off since would take the drop and refuse the reserve write. Read it
+    // again right before the one write that cannot be taken back.
+    const fresh = await io.weekSchedule(state.season || config.season, week).catch(() => null);
+    const since = gamesInProgress(fresh ?? [], now);
+    if (since.length) return waitForGame(since);
     const via = plan.action === "release" ? "ir-release" : "ir-activate";
     try {
       await io.dropPlayers(deps.gql, [plan.drop.playerId], via);

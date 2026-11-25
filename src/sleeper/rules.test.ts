@@ -83,6 +83,14 @@ describe("game-time rules", () => {
     expect(reserveWritable(afterIt)).toBe(true);
     expect(gamesInProgress([{ status: "canceled" }, { status: "postponed" }])).toEqual([]);
   });
+  test("a status the feed never showed before is a game in progress for six hours past its kickoff, then no lock", () => {
+    const H = 3_600_000;
+    const odd = [{ status: "final_ot", startTime: 100 * H }];
+    expect(gamesInProgress(odd, 103 * H).length).toBe(1);
+    expect(gamesInProgress(odd, 106 * H)).toEqual([]);
+    expect(gamesInProgress(odd).length).toBe(1);
+    expect(gamesInProgress([{ status: "in_game" }], 106 * H).length).toBe(1);
+  });
   test("a canceled row is not a game: it never locks the reserve", () => {
     // Week 6 of 2026 as the feed had it on 2026-10-06: SEA@DAL canceled, the
     // rest pre_game. Before gameOff the reserve read locked from Tuesday.
