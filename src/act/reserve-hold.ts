@@ -17,9 +17,18 @@
 // the last practice day: two days before kickoff (Friday for a Sunday game,
 // Saturday for a Monday game), and Wednesday for a Thursday game. Said as
 // one instant: 18:00 ET two days before his kickoff, never before Wednesday
-// 18:00 ET of that NFL week. His team not on the week's slate (bye): no
-// report is coming, no hold. The stash and the free seat are never held:
-// they cost nobody.
+// 18:00 ET of that NFL week, and never after 18:00 ET the day before his
+// kickoff. His team not on the week's slate (bye): no report is coming, no
+// hold. The stash and the free seat are never held: they cost nobody.
+//
+// The day-before cap (2026-11-25): week 12 opened with GB@LAR on Wednesday
+// 20:00 ET. The Wednesday floor put the hold for a man in that game at
+// Wednesday 18:00, two hours before his own kickoff, and for a Wednesday
+// afternoon game at the kickoff itself, when Sleeper has locked the reserve
+// list (it refuses reserve writes while a game is in progress) and he can
+// no longer be activated to play. A team that plays Wednesday reports for
+// the last time on Tuesday. For every Thursday-to-Monday kickoff the cap
+// changes nothing.
 //
 // Pure. The reconciler, the roster-legal invariant and the hand tool all
 // read this one function, so the three never disagree on when a cut is due.
@@ -61,7 +70,8 @@ export function forcedCutNotBefore(team: string | null | undefined, games: Slate
   const backToWednesday = (p.dow - 3 + 7) % 7;
   const wednesday = dayBeforeAt(kickoff, backToWednesday, FINAL_REPORT_HOUR, zone);
   const twoDaysBefore = dayBeforeAt(kickoff, 2, FINAL_REPORT_HOUR, zone);
-  return { until: Math.min(Math.max(twoDaysBefore, wednesday), kickoff), kickoff };
+  const dayBefore = dayBeforeAt(kickoff, 1, FINAL_REPORT_HOUR, zone);
+  return { until: Math.min(Math.max(twoDaysBefore, wednesday), dayBefore), kickoff };
 }
 
 /** "Fri Oct 16 18:00 ET", for reasons and log lines. */

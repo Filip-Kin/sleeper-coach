@@ -10,9 +10,19 @@
 // The decision is pure (planReserveActivation) and the rest is plumbing:
 // when the active roster is full, one forced drop goes first, chosen over the
 // FULL active roster the same way the over-cap path does; then the reserve
-// list is rewritten without him and read back. Sleeper refuses reserve writes
-// while any game of the week is in progress, and that is deferred silently
-// until after the week's last game rather than retried every poll.
+// list is rewritten without him and read back.
+//
+// Sleeper refuses reserve writes only while a game is in progress
+// (2026-11-25). Between games it takes them: activations went through on a
+// Thursday afternoon, a Saturday and every Wednesday 03:07. Until that day a
+// locked look deferred the man to four hours after the week's LAST kickoff
+// (Tuesday 00:15), so one look during Wednesday night's game would have left
+// Walker on IR through his own Thursday game with thirteen open hours in
+// between. The lock gates the WRITE, not the decision: a pass during a game
+// plans, holds and takes its two looks as usual, then looks again every ten
+// minutes (LOCK_RETRY_MS) and writes on the first look that finds no game in
+// progress. The slate's statuses say when a game is over; nothing here
+// guesses it from a kickoff time.
 //
 // A seat held for a pending no-drop claim is NOT a full roster (2026-10-07).
 // Fourteen active, two on IR, two claims pending with no drop: Dowdle flipped
@@ -60,7 +70,8 @@
 
 import { config } from "../config.ts";
 import { sleeper } from "../sleeper/client.ts";
-import { staleReserve, reserveWritable, irEligible, RESERVE_LOCKED_RE, type Settings } from "../sleeper/rules.ts";
+import { staleReserve, gamesInProgress, irEligible, RESERVE_LOCKED_RE, type Settings } from "../sleeper/rules.ts";
+import type { League, NflState } from "../sleeper/types.ts";
 import type { RosterView } from "../analysis/roster-view.ts";
 import { activeCapacity, keptStarters } from "../analysis/roster-fit.ts";
 import { loadStartableThisWeek } from "../analysis/week-projections.ts";
@@ -70,7 +81,7 @@ import { DEFAULT_RAILS, type RailConfig, type RailPlayer } from "../analysis/rai
 import { activeRailRoster, chooseLegalForcedDrops, type LegalDrop } from "../analysis/reconcile-plan.ts";
 import { snapshot, scheduleContext } from "../analysis/trade-wire.ts";
 import { dropPlayers, updateReserve, myRosterView, currentStarters, cancelWaiverClaim, type Gql } from "../league/api.ts";
-import { weekSchedule } from "../sleeper/graphql.ts";
+import { weekSchedule, type ScheduleGame } from "../sleeper/graphql.ts";
 import { forcedCutNotBefore, fmtZoned } from "./reserve-hold.ts";
 import { railsWithPendingDrops, pendingClaimPlayers, claimsToCancel, NO_PENDING, type HeldClaim } from "./pending-claims.ts";
 export { claimsToCancel, type HeldClaim } from "./pending-claims.ts";
@@ -80,7 +91,6 @@ import { noteCancelRefused } from "../league/claim-lock.ts";
 import { freezeState } from "../killswitch.ts";
 import { logEvent } from "../log.ts";
 import { sendAlert } from "../alert.ts";
-import { KICKOFF_CACHE } from "../paths.ts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -205,19 +215,45 @@ export function planReserveActivation(args: {
   return [{ ...base, action: "activate", drop, stash: null, cancel, reason: `${e.name} is ${status}, not IR-eligible; the active roster is full, nobody qualifies for injured reserve, so ${drop.name} goes (${drop.reason})${note}` }];
 }
 
-/** How long after the week's last kickoff the reserve lock is assumed lifted. */
-const GAME_MS = 4 * HOUR;
+/** How soon a locked look is repeated. The lock ends when the game in
+ *  progress ends, and the slate read on the next look says so. */
+export const LOCK_RETRY_MS = 10 * 60_000;
+/** How long past the next look a lock still counts as the reason a man is
+ *  stale on IR (currentReserveHold): the daemon's poll plus a slow pass. */
+const LOCK_SLACK_MS = 5 * 60_000;
 
 /** Per-player deferral and alert throttling. In memory: a restart simply
  *  retries once, which is harmless. */
 export class ReserveDeferrals {
   private until = new Map<string, number>();
   private alerted = new Map<string, number>();
-  /** Sleeper locked the reserve list for the week's games: wait for the last
-   *  one to finish. With no kickoff cache, wait an hour and look again. */
-  deferLocked(playerId: string, now: number, kickoffs: number[]): void {
-    const last = kickoffs.length ? Math.max(...kickoffs) : 0;
-    this.until.set(playerId, last > 0 ? Math.max(now + HOUR, last + GAME_MS) : now + HOUR);
+  private lockedSince = new Map<string, number>();
+  private refusals = new Map<string, number>();
+  /** A game is in progress, so Sleeper refuses the reserve write: look again
+   *  in LOCK_RETRY_MS. True on the first locked look of a stretch (the one
+   *  the log names); the stretch ends with `unlocked`. */
+  deferLocked(playerId: string, now: number): boolean {
+    this.until.set(playerId, now + LOCK_RETRY_MS);
+    this.refusals.delete(playerId);
+    if (this.lockedSince.has(playerId)) return false;
+    this.lockedSince.set(playerId, now);
+    return true;
+  }
+  /** A look found no game in progress: the locked stretch is over. */
+  unlocked(playerId: string): void {
+    this.lockedSince.delete(playerId);
+  }
+  /** Sleeper refused the write as locked although the slate showed no game
+   *  in progress (a kickoff between the read and the write, a feed that
+   *  lags). Ten minutes, doubling to an hour while it keeps refusing, so a
+   *  disagreement that lasts is not a refused write every ten minutes.
+   *  Returns the instant of the next look and how many refusals in a row. */
+  deferRefused(playerId: string, now: number): { retryAt: number; count: number } {
+    const count = (this.refusals.get(playerId) ?? 0) + 1;
+    this.refusals.set(playerId, count);
+    const retryAt = now + Math.min(HOUR, LOCK_RETRY_MS * 2 ** (count - 1));
+    this.until.set(playerId, retryAt);
+    return { retryAt, count };
   }
   deferFor(playerId: string, now: number, ms: number): void {
     this.until.set(playerId, now + ms);
@@ -227,6 +263,8 @@ export class ReserveDeferrals {
   }
   clear(playerId: string): void {
     this.until.delete(playerId);
+    this.lockedSince.delete(playerId);
+    this.refusals.delete(playerId);
   }
   /** One alert per player per day, whatever the poll interval. */
   mayAlert(playerId: string, now: number): boolean {
@@ -239,13 +277,27 @@ export class ReserveDeferrals {
 // #endregion
 
 // #region io
-const deferrals = new ReserveDeferrals();
+let deferrals = new ReserveDeferrals();
 let heldLogged = 0;
 /** The stale IR man whose cut the coach is holding for his final injury
  *  report, while the hold runs. The roster-legal invariant reads it. */
 let reserveHold: { playerId: string; name: string; until: number; drop: string | null } | null = null;
-export function currentReserveHold(now = Date.now()): { playerId: string; name: string; until: number; drop: string | null } | null {
-  return reserveHold && reserveHold.until > now ? reserveHold : null;
+/** The stale IR man the reconciler could not write for on its last look
+ *  because a game was in progress, until just past its next look. A chosen
+ *  state like the hold: Sleeper takes no reserve write from anyone then. */
+let reserveLock: { playerId: string; name: string; until: number } | null = null;
+export interface ReserveHoldState { playerId: string; name: string; until: number; drop: string | null; why?: "lock" }
+export function currentReserveHold(now = Date.now()): ReserveHoldState | null {
+  if (reserveHold && reserveHold.until > now) return reserveHold;
+  if (reserveLock && reserveLock.until > now) return { ...reserveLock, drop: null, why: "lock" };
+  return null;
+}
+/** Forget every in-memory hold, lock and deferral, as a restart does. */
+export function resetReserveState(): void {
+  deferrals = new ReserveDeferrals();
+  heldLogged = 0;
+  reserveHold = null;
+  reserveLock = null;
 }
 /** The IR activations recorded for a second look and not yet confirmed
  *  (drop-intent.ts: two looks MIN_AGE_MS apart, forgotten after MAX_AGE_MS).
@@ -264,31 +316,58 @@ export function currentReserveIntents(now = Date.now(), store: DropIntentStore =
     .map((i) => ({ key: i.key, playerId: i.key.slice(RESERVE_INTENT_PREFIX.length).split(":")[0] ?? "", firstSeen: i.firstSeen, note: i.note }));
 }
 
-async function cachedKickoffTimes(): Promise<number[]> {
-  try {
-    const f = Bun.file(KICKOFF_CACHE);
-    if (!(await f.exists())) return [];
-    const j = (await f.json()) as { games?: { startTime?: number }[] };
-    return (j.games ?? []).map((g) => Number(g.startTime)).filter((n) => Number.isFinite(n) && n > 0);
-  } catch {
-    return [];
-  }
+/** Every read and write a pass makes, so a replay test can run the pass
+ *  itself over a captured league and slate (reserve-lock.replay.test.ts).
+ *  The daemon uses LIVE_IO. */
+export interface ReserveIo {
+  league(): Promise<Pick<League, "settings" | "roster_positions" | "scoring_settings">>;
+  rosterView(): Promise<RosterView>;
+  nflState(): Promise<Pick<NflState, "week" | "season">>;
+  weekSchedule(season: string, week: number): Promise<ScheduleGame[]>;
+  snapshot(): Promise<{ ourRosterId: number; rosterOf: Map<number, RailPlayer[]>; playerById: Map<string, RailPlayer> }>;
+  scheduleContext(): Promise<Partial<FairnessConfig>>;
+  currentStarters(gql: Gql, week: number): Promise<string[]>;
+  pendingClaimPlayers: typeof pendingClaimPlayers;
+  loadStartableThisWeek: typeof loadStartableThisWeek;
+  dropPlayers(gql: Gql, playerIds: string[], via: string): Promise<unknown>;
+  updateReserve(gql: Gql, reserve: string[]): Promise<string[]>;
+  cancelWaiverClaim(gql: Gql, transactionId: string, leg: number): Promise<string>;
+  freezeState: typeof freezeState;
+  logEvent: typeof logEvent;
+  sendAlert(title: string, message: string): Promise<void>;
 }
+const LIVE_IO: ReserveIo = {
+  league: () => sleeper.league(config.leagueId),
+  rosterView: () => myRosterView(),
+  nflState: () => sleeper.nflState(),
+  weekSchedule,
+  snapshot,
+  scheduleContext: () => scheduleContext(null),
+  currentStarters: (gql, week) => currentStarters(gql, week, []),
+  pendingClaimPlayers,
+  loadStartableThisWeek,
+  dropPlayers: (gql, playerIds, via) => dropPlayers(gql, playerIds, config.rosterId, config.leagueId, via),
+  updateReserve: (gql, reserve) => updateReserve(gql, reserve, config.rosterId, config.leagueId),
+  cancelWaiverClaim: (gql, transactionId, leg) => cancelWaiverClaim(gql, transactionId, leg),
+  freezeState,
+  logEvent,
+  sendAlert: (title, message) => sendAlert(title, message),
+};
 
 /** Cancel the claims the plan left without a seat. After the roster move, so
  *  legality never waits on this write; a cancel that fails costs nothing
  *  (Sleeper fails a no-drop claim into a full roster on its own) and is
  *  logged so the review sees it. */
-async function cancelHeldClaims(gql: Gql, plan: ReserveDecision): Promise<void> {
+async function cancelHeldClaims(gql: Gql, plan: ReserveDecision, io: ReserveIo): Promise<void> {
   for (const c of plan.cancel) {
     const who = c.names.join(" + ");
     try {
-      const status = await cancelWaiverClaim(gql, c.transactionId, c.leg);
-      logEvent("coach", "claim-cancelled", `Waiver claim for ${who} cancelled: no seat once ${plan.name} is off injured reserve.`, { transactionId: c.transactionId, leg: c.leg, adds: c.adds, value: c.value, status, player: plan.playerId });
+      const status = await io.cancelWaiverClaim(gql, c.transactionId, c.leg);
+      io.logEvent("coach", "claim-cancelled", `Waiver claim for ${who} cancelled: no seat once ${plan.name} is off injured reserve.`, { transactionId: c.transactionId, leg: c.leg, adds: c.adds, value: c.value, status, player: plan.playerId });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       const known = noteCancelRefused(c.transactionId, c.adds, msg);
-      logEvent("coach", "claim-cancel-failed", `Could not cancel the waiver claim for ${who}: ${msg}. It has no seat; if it is still pending it fails at processing.`, { transactionId: c.transactionId, leg: c.leg, adds: c.adds, player: plan.playerId, preClear: known });
+      io.logEvent("coach", "claim-cancel-failed", `Could not cancel the waiver claim for ${who}: ${msg}. It has no seat; if it is still pending it fails at processing.`, { transactionId: c.transactionId, leg: c.leg, adds: c.adds, player: plan.playerId, preClear: known });
     }
   }
 }
@@ -300,20 +379,23 @@ export interface ReserveDeps {
   /** Injected for tests; defaults to the live reads. */
   view?: RosterView;
   intents?: DropIntentStore;
+  io?: Partial<ReserveIo>;
 }
 
 /** One pass. Returns the decision acted on, or null when there was nothing to
  *  do or the work was deferred. Never throws for a Sleeper refusal. */
 export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecision | null> {
   const now = deps.now ?? Date.now();
-  const league = await sleeper.league(config.leagueId);
-  const view = deps.view ?? (await myRosterView());
+  const io: ReserveIo = { ...LIVE_IO, ...deps.io };
+  const { logEvent, sendAlert } = io;
+  const league = await io.league();
+  const view = deps.view ?? (await io.rosterView());
   const stale = staleReserve(view, league.settings);
   const first = stale[0];
-  if (!first) { reserveHold = null; return null; }
+  if (!first) { reserveHold = null; reserveLock = null; return null; }
   if (deferrals.deferred(first.playerId, now)) return null;
 
-  const froze = freezeState();
+  const froze = io.freezeState();
   if (froze.frozen) {
     if (now - heldLogged > HOUR) {
       heldLogged = now;
@@ -323,29 +405,29 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
   }
   if (!(await deps.tokenReady())) return null;
 
-  // Sleeper refuses reserve writes while a game is in progress. Check before
-  // dropping anyone, so a locked week does not cost a player for nothing. A
-  // failed read is not a lock: proceed and let the write decide.
-  const state = await sleeper.nflState();
+  const state = await io.nflState();
   const week = Math.max(1, state.week || 1);
-  // One read of the week's slate: the lock (any game in progress) and the
-  // hold (his team's kickoff) come from the same list.
-  const schedule = await weekSchedule(state.season || config.season, week).catch(() => null);
-  const games = schedule ?? [];
-  if (games.length && !reserveWritable(games)) {
-    deferrals.deferLocked(first.playerId, now, games.map((g) => g.startTime));
-    logEvent("coach", "ir-activate-deferred", `${first.name} needs to come off IR; Sleeper locks reserve until the week's games finish. Waiting.`, { player: first.playerId, week });
-    return null;
-  }
+  // One read of the week's slate: the lock (a game in progress) and the
+  // hold (his team's kickoff) come from the same list. A failed read is not
+  // a lock: proceed and let the write decide.
+  const schedule = await io.weekSchedule(state.season || config.season, week).catch(() => null);
+  // Sleeper refuses reserve writes while a game is in progress, and only
+  // then. The decision below is made all the same (the hold, the two looks);
+  // only the writes wait, checked before anyone is dropped so a lock never
+  // costs a player for nothing.
+  const live = gamesInProgress(schedule ?? []);
+  const locked = live.length > 0;
+  if (locked) reserveLock = { playerId: first.playerId, name: first.name, until: now + LOCK_RETRY_MS + LOCK_SLACK_MS };
+  else { reserveLock = null; deferrals.unlocked(first.playerId); }
 
   const cap = activeCapacity(league.roster_positions);
   // Everything the cut must respect, read now: this week's starters (the
   // matchup leg), the drop side and slot needs of our pending claims, and
   // every player's rest-of-season value with live injury status.
-  const snap = await snapshot();
+  const snap = await io.snapshot();
   const railRoster = snap.rosterOf.get(snap.ourRosterId) ?? [];
-  const cfg: FairnessConfig = { ...DEFAULT_FAIRNESS, ...(await scheduleContext(null)) };
-  const starters = await currentStarters(deps.gql, week, []).catch(() => [] as string[]);
+  const cfg: FairnessConfig = { ...DEFAULT_FAIRNESS, ...(await io.scheduleContext()) };
+  const starters = await io.currentStarters(deps.gql, week).catch(() => [] as string[]);
   // Names as the RAIL roster spells them (a defense is "SEA" there and
   // "Seattle Seahawks" in the view), since the chooser matches on rail names.
   const nameOf = new Map(railRoster.map((p) => [p.playerId ?? "", p.name]));
@@ -353,7 +435,7 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
   // `pending.drops` is every committed man: a claim's drop and a leg we
   // give in a live trade (pending-claims.ts, 2026-11-09); neither is the
   // cut for a seat nor a body who can fill a starter's slot.
-  const pending = await pendingClaimPlayers(deps.gql, week).catch(() => NO_PENDING);
+  const pending = await io.pendingClaimPlayers(deps.gql, week).catch(() => NO_PENDING);
   const rails = railsWithPendingDrops(DEFAULT_FAIRNESS.rails, railRoster, pending);
   // Our no-drop claims, each at the best rest-of-season value among its
   // adds: the ONE value, so the rental (a defense at 71) yields before the
@@ -364,7 +446,7 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
     names: c.adds.map((id) => snap.playerById.get(id)?.name ?? id),
   }));
   // Who can take a starting slot this week, for the starter the cut keeps.
-  const startable = await loadStartableThisWeek(state.season || config.season, week, league.scoring_settings, now);
+  const startable = await io.loadStartableThisWeek(state.season || config.season, week, league.scoring_settings, now);
   const pendingDrops = new Set<string>(pending.drops);
   const canFill = (body: RailPlayer, starter: RailPlayer): boolean => startable(body, starter) && !pendingDrops.has(body.playerId ?? "");
   // The hold: his final injury report (reserve-hold.ts). With the slate
@@ -430,10 +512,24 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
     intents.forget(prefix);
   } else {
     if (!(await twoLooks(`${prefix}${plan.action}:${plan.drop.playerId}`, plan.action === "release" ? "release" : `drop ${plan.drop.name} and activate`, { drop: plan.drop.playerId, action: plan.action }))) return null;
+  }
 
+  // The move is decided and confirmed; a game in progress holds only the
+  // write. The intent stays on disk (the invariant and the boot canary read
+  // it), the next look is in ten minutes, and the first one that finds no
+  // game in progress writes. One log line per locked stretch.
+  if (locked) {
+    const retryAt = now + LOCK_RETRY_MS;
+    if (deferrals.deferLocked(plan.playerId, now)) {
+      logEvent("coach", "ir-activate-deferred", `${plan.name} needs to come off IR; ${live.map((g) => `${g.away}@${g.home}`).join(", ")} in progress and Sleeper locks reserve until no game is. Looking again every ${LOCK_RETRY_MS / 60_000} minutes.`, { player: plan.playerId, week, inProgress: live.map((g) => g.gameId), retryAt });
+    }
+    return null;
+  }
+
+  if (plan.drop) {
     const via = plan.action === "release" ? "ir-release" : "ir-activate";
     try {
-      await dropPlayers(deps.gql, [plan.drop.playerId], config.rosterId, config.leagueId, via);
+      await io.dropPlayers(deps.gql, [plan.drop.playerId], via);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (err instanceof DropRefused) {
@@ -447,7 +543,7 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
     }
     intents.forget(prefix);
     if (plan.action === "release") {
-      const after = await myRosterView();
+      const after = await io.rosterView();
       if (after.ownedIds.has(plan.playerId)) {
         logEvent("coach", "ir-activate-failed", `Released ${plan.name} but he is still on the roster after read-back`, { player: plan.playerId });
         deferrals.deferFor(plan.playerId, now, HOUR);
@@ -455,7 +551,7 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
       }
       logEvent("coach", "ir-released", `${plan.name} released from injured reserve. ${plan.reason}.`, { player: plan.playerId, injuryStatus: plan.injuryStatus, reserve: after.reserve.map((e) => e.playerId), active: after.active.length });
       deferrals.clear(plan.playerId);
-      await cancelHeldClaims(deps.gql, plan);
+      await cancelHeldClaims(deps.gql, plan, io);
       return plan;
     }
   }
@@ -466,12 +562,12 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
     // validates the list it is handed, so a stash it refuses fails the whole
     // write and nothing moves; the activation is never made alone on a full
     // roster, which would leave it over the cap.
-    const back = await updateReserve(deps.gql, plan.reserveAfter, config.rosterId, config.leagueId);
+    const back = await io.updateReserve(deps.gql, plan.reserveAfter);
     if (back.includes(plan.playerId)) throw new Error(`write echoed ${plan.playerId} still on reserve`);
     if (plan.stash && !back.includes(plan.stash.playerId)) throw new Error(`write echoed without ${plan.stash.name} on reserve: the roster is over the cap and the over-cap reconciler will cut`);
     // The write is done: the intent has served, whatever the read-back says.
     if (plan.stash) intents.forget(prefix);
-    const after = await myRosterView();
+    const after = await io.rosterView();
     if (after.reserveIds.has(plan.playerId)) throw new Error(`read-back still has ${plan.name} on reserve`);
     if (plan.stash && !after.reserveIds.has(plan.stash.playerId)) throw new Error(`read-back has ${plan.stash.name} off reserve: the roster is over the cap and the over-cap reconciler will cut`);
     logEvent("coach", "ir-activated", `${plan.name} taken off injured reserve${plan.stash ? `; ${plan.stash.name} moved to injured reserve in his place` : ""}. ${plan.reason}.`, {
@@ -485,8 +581,13 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (RESERVE_LOCKED_RE.test(msg)) {
-      deferrals.deferLocked(plan.playerId, now, await cachedKickoffTimes());
-      logEvent("coach", "ir-activate-deferred", `${plan.name}: Sleeper locks reserve until the week's games finish. Waiting.`, { player: plan.playerId });
+      // The slate showed no game in progress and Sleeper says one is: a
+      // kickoff between the read and the write, or a feed that lags. The
+      // next look reads the slate again. The first refusal is a lock like
+      // any other; one that repeats is left for the invariant to say.
+      const { retryAt, count } = deferrals.deferRefused(plan.playerId, now);
+      if (count === 1) reserveLock = { playerId: plan.playerId, name: plan.name, until: retryAt + LOCK_SLACK_MS };
+      logEvent("coach", "ir-activate-deferred", `${plan.name}: Sleeper refused the reserve write as locked for a game though the slate showed none in progress. Looking again ${fmtZoned(retryAt)}.`, { player: plan.playerId, week, retryAt, refusals: count });
       return null;
     }
     logEvent("coach", "ir-activate-failed", `Could not take ${plan.name} off IR: ${msg}`, { player: plan.playerId });
@@ -496,7 +597,7 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
   }
   // After the verified write and outside its try: a cancel that throws must
   // never relabel a done activation as a failure.
-  await cancelHeldClaims(deps.gql, plan);
+  await cancelHeldClaims(deps.gql, plan, io);
   return activated ? plan : null;
 }
 // #endregion

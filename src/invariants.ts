@@ -113,7 +113,7 @@ export interface InvariantInput {
   /** A stale IR man whose forced cut the reconciler is holding for his
    *  final injury report (reserve-reconcile.ts currentReserveHold). A held
    *  stale IR is a chosen state, not a fault, while the hold runs. */
-  reserveHold?: { playerId: string; name: string; until: number } | null;
+  reserveHold?: { playerId: string; name: string; until: number; why?: "lock" } | null;
   /** IR activations the reconciler has recorded and not yet confirmed
    *  (reserve-reconcile.ts currentReserveIntents: two looks MIN_AGE_MS
    *  apart). A stale IR man whose move is between its looks is a chosen
@@ -175,7 +175,13 @@ export function evaluateInvariants(input: InvariantInput): InvariantCheck[] {
     if (l.overBy) bits.push(`${l.overBy} over the ${capacity}-man cap`);
     if (unheld.length) bits.push(`no longer IR-eligible: ${unheld.join(", ")}`);
     if (l.reserveNotOwned.length) bits.push(`on reserve but not owned: ${l.reserveNotOwned.join(", ")}`);
-    const heldNote = held && l.staleIr.includes(held.name) ? `${held.name} stale on IR, cut held for his final injury report until ${fmtZoned(held.until)}` : "";
+    // `why: "lock"` (2026-11-25): a game is in progress, Sleeper takes no
+    // reserve write, and the reconciler looks again every ten minutes. Its
+    // hold lasts only just past the next look, so a lock that has lifted
+    // with the man still on IR is a fault again within minutes.
+    const heldNote = !held || !l.staleIr.includes(held.name) ? ""
+      : held.why === "lock" ? `${held.name} stale on IR, a game is in progress and Sleeper locks reserve; the reconciler looks again by ${fmtZoned(held.until)}`
+      : `${held.name} stale on IR, cut held for his final injury report until ${fmtZoned(held.until)}`;
     const intentNote = intents.filter((i) => i.name !== held?.name).map((i) => `${i.name} stale on IR, his activation recorded ${fmtZoned(i.firstSeen)} and confirming on a second look`).join("; ");
     const notes = [heldNote, intentNote].filter(Boolean).join("; ");
     out.push({ name: "roster-legal", ok, action: "alert", detail: ok ? `${input.view.active.length}/${capacity} active, ${notes || "IR clean"}` : [...bits, notes].filter(Boolean).join("; ") });

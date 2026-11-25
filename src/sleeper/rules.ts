@@ -47,10 +47,19 @@ export function gameOff(status: string | null | undefined): boolean {
   const s = (status ?? "").trim().toLowerCase();
   return s === "canceled" || s === "cancelled" || s === "postponed";
 }
-/** Sleeper refuses roster_update_reserve while any of the week's games is in
- *  progress ("must wait until this week's games are complete"). */
+/** The games being played right now: neither waiting to start, nor over,
+ *  nor off. */
+export function gamesInProgress<G extends { status: string }>(games: G[]): G[] {
+  return games.filter((g) => !gameOff(g.status) && g.status !== "pre_game" && g.status !== "complete");
+}
+/** Sleeper refuses roster_update_reserve while a game is in progress ("must
+ *  wait until this week's games are complete"), and only then: between two
+ *  games of the same week it takes the write (activations logged Thu 10-15
+ *  13:51 before that night's game, Sat 11-14 16:41 between Thursday's and
+ *  Sunday's). A refusal is over when the game in progress is, not when the
+ *  week is. */
 export function reserveWritable(games: { status: string }[]): boolean {
-  return !games.some((g) => !gameOff(g.status) && g.status !== "pre_game" && g.status !== "complete");
+  return gamesInProgress(games).length === 0;
 }
 export const RESERVE_LOCKED_RE = /games are complete/i;
 export const RESERVE_INELIGIBLE_RE = /no longer IR eligible/i;

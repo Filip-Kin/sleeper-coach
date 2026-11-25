@@ -726,7 +726,8 @@ async function main(): Promise<void> {
       console.error(`  could not move ${name} to IR: ${msg}`);
       logEvent("coach", "ir-stash-failed", `Could not move ${name} to IR: ${msg}`, { week, leagueId, player: name });
       if (RESERVE_LOCKED_RE.test(msg)) {
-        // Routine, not an incident: the next run after Monday night will do it.
+        // Routine, not an incident: the lock ends with the game in progress
+        // (rules.ts reserveWritable), and the next run after it will do it.
         stashLocked = true;
         return false;
       }

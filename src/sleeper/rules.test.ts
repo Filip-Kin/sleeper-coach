@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { irEligibleSet, irEligible, staleReserve, rosterLegal, tradeInFlight, tradeDead, legsToScan, pastTradeDeadline, claimAllowed, reserveWritable, lockedAtKickoff, playerOnWaivers, gameOff } from "./rules.ts";
+import { irEligibleSet, irEligible, staleReserve, rosterLegal, tradeInFlight, tradeDead, legsToScan, pastTradeDeadline, claimAllowed, reserveWritable, gamesInProgress, lockedAtKickoff, playerOnWaivers, gameOff } from "./rules.ts";
 import { buildRosterView } from "../analysis/roster-view.ts";
 import type { Roster, League } from "./types.ts";
 
@@ -74,6 +74,14 @@ describe("game-time rules", () => {
   test("reserve is writable only with no game in progress", () => {
     expect(reserveWritable([{ status: "pre_game" }, { status: "complete" }])).toBe(true);
     expect(reserveWritable([{ status: "in_progress" }])).toBe(false);
+  });
+  test("the lock is the games being played, not the week's (2026-11-25): one game over and the rest not started is writable", () => {
+    const wedNight = [{ id: "GB@LAR", status: "in_game" }, { id: "CHI@DET", status: "pre_game" }, { id: "KC@BUF", status: "pre_game" }];
+    expect(gamesInProgress(wedNight).map((g) => g.id)).toEqual(["GB@LAR"]);
+    const afterIt = [{ id: "GB@LAR", status: "complete" }, { id: "CHI@DET", status: "pre_game" }, { id: "KC@BUF", status: "pre_game" }];
+    expect(gamesInProgress(afterIt)).toEqual([]);
+    expect(reserveWritable(afterIt)).toBe(true);
+    expect(gamesInProgress([{ status: "canceled" }, { status: "postponed" }])).toEqual([]);
   });
   test("a canceled row is not a game: it never locks the reserve", () => {
     // Week 6 of 2026 as the feed had it on 2026-10-06: SEA@DAL canceled, the

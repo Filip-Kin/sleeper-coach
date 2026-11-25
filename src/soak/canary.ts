@@ -22,9 +22,9 @@ import { config, isStagingTarget, REAL_LEAGUE_ID } from "../config.ts";
 import { sleeper } from "../sleeper/client.ts";
 import { leagueRosters, weekSchedule } from "../sleeper/graphql.ts";
 import { buildRosterView, RosterSourceError } from "../analysis/roster-view.ts";
-import { rosterLegal, staleReserve, type Legality } from "../sleeper/rules.ts";
+import { rosterLegal, staleReserve, gamesInProgress, type Legality } from "../sleeper/rules.ts";
 import { forcedCutNotBefore, fmtZoned } from "../act/reserve-hold.ts";
-import { currentReserveIntents } from "../act/reserve-reconcile.ts";
+import { currentReserveIntents, LOCK_RETRY_MS } from "../act/reserve-reconcile.ts";
 import { MAX_AGE_MS as INTENT_MAX_AGE_MS } from "../act/drop-intent.ts";
 import { activeCapacity } from "../analysis/roster-fit.ts";
 import { probeToken } from "../league/api.ts";
@@ -260,6 +260,11 @@ export async function observe(now = Date.now()): Promise<CanaryObservations> {
           const h = forcedCutNotBefore(m.team, slate);
           if (h) staleHeld.push({ name: m.name, until: h.until });
         }
+        // A game in progress: Sleeper takes no reserve write, so a stale
+        // man is the reconciler's to move on its first look after the game
+        // (2026-11-25), and a freeze would stop that look.
+        const live = gamesInProgress(slate);
+        if (live.length) for (const m of staleMen) staleHeld.push({ name: m.name, until: now + 2 * LOCK_RETRY_MS, why: `${live.map((g) => `${g.away}@${g.home}`).join(", ")} in progress and Sleeper locks reserve until no game is` });
       } catch (err) {
         console.error(`[canary] week ${state.week} kickoffs unreadable (${err instanceof Error ? err.message : String(err)}); the schedule check reads the full window`);
       }

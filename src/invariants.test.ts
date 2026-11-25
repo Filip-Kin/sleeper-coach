@@ -86,6 +86,16 @@ describe("roster-legal", () => {
     const other = byName(evaluateInvariants(input({ reserveHold: { playerId: "p9", name: "P p9", until: NOW + 3_600_000 } }, r)))["roster-legal"]!;
     expect(other.ok).toBe(false);
   });
+  test("a stale IR during a game in progress (2026-11-25: Sleeper locks reserve) is said, not paged, until just past the reconciler's next look", () => {
+    const r = roster({ n: 17, reserve: ["p16"], injuries: { p16: "Questionable" } });
+    const locked = byName(evaluateInvariants(input({ reserveHold: { playerId: "p16", name: "P p16", until: NOW + 15 * 60_000, why: "lock" } }, r)))["roster-legal"]!;
+    expect(locked.ok).toBe(true);
+    expect(locked.detail).toContain("P p16 stale on IR, a game is in progress and Sleeper locks reserve");
+    expect(locked.detail).not.toContain("final injury report");
+    const lifted = byName(evaluateInvariants(input({ reserveHold: { playerId: "p16", name: "P p16", until: NOW - 1, why: "lock" } }, r)))["roster-legal"]!;
+    expect(lifted.ok).toBe(false);
+    expect(lifted.detail).toContain("no longer IR-eligible: P p16");
+  });
   test("a stale IR whose activation is recorded for a second look (2026-10-15) is said, not paged, while the intent lives", () => {
     const r = roster({ n: 17, reserve: ["p16"], injuries: { p16: "Questionable", p13: "Out" } });
     const open = byName(evaluateInvariants(input({ reserveIntents: [{ playerId: "p16", firstSeen: NOW - 8 * 60_000 }] }, r)))["roster-legal"]!;

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { buildRosterView } from "../analysis/roster-view.ts";
 import { DEFAULT_FAIRNESS } from "../analysis/trade-fair.ts";
 import { DEFAULT_RAILS } from "../analysis/rails.ts";
-import { planReserveActivation, claimsToCancel, ReserveDeferrals, type HeldClaim } from "./reserve-reconcile.ts";
+import { planReserveActivation, claimsToCancel, ReserveDeferrals, LOCK_RETRY_MS, type HeldClaim } from "./reserve-reconcile.ts";
 import type { Roster, League } from "../sleeper/types.ts";
 import type { RailPlayer } from "../analysis/rails.ts";
 
@@ -66,18 +66,35 @@ describe("R1: activating a stale reserve player", () => {
 });
 
 describe("R1: deferral and alert throttling", () => {
-  test("a locked refusal defers silently until after the week's last game", () => {
+  // 2026-11-25: the lock is the game in progress, not the week. A locked
+  // look used to defer to four hours after the week's last kickoff.
+  test("a locked look is repeated in ten minutes, whatever the week's kickoffs; one log line per locked stretch", () => {
     const d = new ReserveDeferrals();
     const now = 1_000_000;
-    d.deferLocked("collins", now, [now + 5_000, now + 90_000]);
-    expect(d.deferred("collins", now + 10_000)).toBe(true);
-    expect(d.deferred("collins", now + 90_000 + 4 * 3_600_000 + 1)).toBe(false);
+    expect(d.deferLocked("collins", now)).toBe(true);
+    expect(d.deferred("collins", now + LOCK_RETRY_MS - 1)).toBe(true);
+    expect(d.deferred("collins", now + LOCK_RETRY_MS)).toBe(false);
+    expect(d.deferLocked("collins", now + LOCK_RETRY_MS)).toBe(false);
+    expect(d.deferLocked("other", now)).toBe(true);
+    // A look that finds no game in progress ends the stretch: the next
+    // lock (the next game) is said again.
+    d.unlocked("collins");
+    expect(d.deferLocked("collins", now + 20 * LOCK_RETRY_MS)).toBe(true);
   });
-  test("no kickoff cache defers one hour", () => {
+  test("a write Sleeper refuses as locked while the slate shows no game: ten minutes, doubling to an hour, reset by a lock the slate shows", () => {
     const d = new ReserveDeferrals();
-    d.deferLocked("collins", 0, []);
-    expect(d.deferred("collins", 30 * 60_000)).toBe(true);
-    expect(d.deferred("collins", 61 * 60_000)).toBe(false);
+    const M = 60_000;
+    expect(d.deferRefused("collins", 0)).toEqual({ retryAt: 10 * M, count: 1 });
+    expect(d.deferred("collins", 10 * M - 1)).toBe(true);
+    expect(d.deferRefused("collins", 10 * M)).toEqual({ retryAt: 30 * M, count: 2 });
+    expect(d.deferRefused("collins", 30 * M)).toEqual({ retryAt: 70 * M, count: 3 });
+    expect(d.deferRefused("collins", 70 * M)).toEqual({ retryAt: 130 * M, count: 4 });
+    expect(d.deferRefused("collins", 130 * M)).toEqual({ retryAt: 190 * M, count: 5 });
+    d.deferLocked("collins", 190 * M);
+    expect(d.deferRefused("collins", 200 * M)).toEqual({ retryAt: 210 * M, count: 1 });
+    d.clear("collins");
+    expect(d.deferred("collins", 200 * M)).toBe(false);
+    expect(d.deferRefused("collins", 200 * M).count).toBe(1);
   });
   test("one alert per player per day", () => {
     const d = new ReserveDeferrals();

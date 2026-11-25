@@ -1,0 +1,119 @@
+{
+ "capturedAt": "2026-11-25T14:23:07.216Z",
+ "season": "2026",
+ "week": 12,
+ "games": [
+  {
+   "gameId": "202611232",
+   "away": "GB",
+   "home": "LAR",
+   "startTime": 1795654800000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611211",
+   "away": "CHI",
+   "home": "DET",
+   "startTime": 1795716000000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611209",
+   "away": "PHI",
+   "home": "DAL",
+   "startTime": 1795728600000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611204",
+   "away": "KC",
+   "home": "BUF",
+   "startTime": 1795742400000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611228",
+   "away": "DEN",
+   "home": "PIT",
+   "startTime": 1795809600000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611207",
+   "away": "NO",
+   "home": "CIN",
+   "startTime": 1795975200000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611213",
+   "away": "BAL",
+   "home": "HOU",
+   "startTime": 1795975200000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611214",
+   "away": "NYG",
+   "home": "IND",
+   "startTime": 1795975200000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611215",
+   "away": "TEN",
+   "home": "JAX",
+   "startTime": 1795975200000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611219",
+   "away": "NYJ",
+   "home": "MIA",
+   "startTime": 1795975200000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611220",
+   "away": "ATL",
+   "home": "MIN",
+   "startTime": 1795975200000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611229",
+   "away": "NE",
+   "home": "LAC",
+   "startTime": 1795986300000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611201",
+   "away": "WAS",
+   "home": "ARI",
+   "startTime": 1795987500000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611231",
+   "away": "SEA",
+   "home": "SF",
+   "startTime": 1795987500000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611208",
+   "away": "LV",
+   "home": "CLE",
+   "startTime": 1796001600000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611233",
+   "away": "CAR",
+   "home": "TB",
+   "startTime": 1796087700000,
+   "status": "pre_game"
+  }
+ ]
+}
