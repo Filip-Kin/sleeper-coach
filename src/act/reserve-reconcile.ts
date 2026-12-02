@@ -221,6 +221,13 @@ export const LOCK_RETRY_MS = 10 * 60_000;
 /** How long past the next look a lock still counts as the reason a man is
  *  stale on IR (currentReserveHold): the daemon's poll plus a slow pass. */
 const LOCK_SLACK_MS = 5 * 60_000;
+/** How long past its end a final-report hold still counts as the reason a
+ *  man is stale on IR (currentReserveHold): the end is when the two looks
+ *  may start, not when an intent exists. The reconciler looks every poll
+ *  once the hold ends; ten minutes is about six polls, room for failed reads.
+ *  2026-12-02: the hold on Walker ended 18:00 ET, the next look timed out,
+ *  and the invariant paged at 18:01:42 for a move the 18:03:14 look recorded. */
+export const HOLD_SLACK_MS = 10 * 60_000;
 
 /** Per-player deferral and alert throttling. In memory: a restart simply
  *  retries once, which is harmless. */
@@ -296,6 +303,9 @@ export interface ReserveHoldState { playerId: string; name: string; until: numbe
 export function currentReserveHold(now = Date.now()): ReserveHoldState | null {
   if (reserveHold && reserveHold.until > now) return reserveHold;
   if (reserveLock && reserveLock.until > now) return { ...reserveLock, drop: null, why: "lock" };
+  // Past its end, inside the slack: the paging view only. `until` stays the
+  // report's time; the reconciler's own decision never reads this.
+  if (reserveHold && reserveHold.until + HOLD_SLACK_MS > now) return reserveHold;
   return null;
 }
 /** Forget every in-memory hold, lock and deferral, as a restart does. */

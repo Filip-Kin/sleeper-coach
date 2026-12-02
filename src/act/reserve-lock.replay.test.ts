@@ -22,7 +22,7 @@ import { buildRosterView } from "../analysis/roster-view.ts";
 import { openFixture } from "../analysis/incidents/fixture.ts";
 import raw from "../analysis/incidents/league-2026-11-25.json";
 import slate from "../analysis/incidents/schedule-2026-week12.json";
-import { reconcileReserve, currentReserveHold, resetReserveState, LOCK_RETRY_MS, type ReserveIo } from "./reserve-reconcile.ts";
+import { reconcileReserve, currentReserveHold, resetReserveState, LOCK_RETRY_MS, HOLD_SLACK_MS, type ReserveIo } from "./reserve-reconcile.ts";
 import { forcedCutNotBefore } from "./reserve-hold.ts";
 import { DropIntentStore } from "./drop-intent.ts";
 import { NO_PENDING } from "./pending-claims.ts";
@@ -256,5 +256,18 @@ describe("a hold that ends inside a game", () => {
     expect(of(w, "ir-activate-intent").map((e) => e.at)).toEqual([et(27, 18)]);
     expect(w.drops).toEqual([{ at: et(27, 18, 30), ids: [JOHNSON] }]);
     expect(w.reserveWrites).toEqual([{ at: et(27, 18, 30), reserve: [], refused: false }]);
+  });
+});
+
+describe("2026-12-02: a final-report hold past its end", () => {
+  test("currentReserveHold keeps the report hold, `until` unchanged, for HOLD_SLACK_MS past it, then lets go", async () => {
+    const w = world();
+    await run(w, et(25, 17, 30), et(25, 17, 59));
+    expect(currentReserveHold(et(25, 17, 59))?.until).toBe(et(25, 18));
+    const inSlack = currentReserveHold(et(25, 18) + HOLD_SLACK_MS - 1);
+    expect(inSlack?.playerId).toBe(WALKER);
+    expect(inSlack?.until).toBe(et(25, 18));
+    expect(inSlack?.why).toBeUndefined();
+    expect(currentReserveHold(et(25, 18) + HOLD_SLACK_MS)).toBeNull();
   });
 });

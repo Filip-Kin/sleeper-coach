@@ -35,7 +35,7 @@ import type { Database } from "bun:sqlite";
 import type { League, NflState, Roster } from "./sleeper/types.ts";
 import { buildRosterView, type RosterView } from "./analysis/roster-view.ts";
 import { rosterLegal } from "./sleeper/rules.ts";
-import { currentReserveHold, currentReserveIntents } from "./act/reserve-reconcile.ts";
+import { currentReserveHold, currentReserveIntents, HOLD_SLACK_MS } from "./act/reserve-reconcile.ts";
 import { cancelRefusals } from "./league/claim-lock.ts";
 import { lastGuardLook, type GuardLook } from "./act/lineup-guard.ts";
 import { fmtZoned } from "./act/reserve-hold.ts";
@@ -158,8 +158,10 @@ export function evaluateInvariants(input: InvariantInput): InvariantCheck[] {
     const l = rosterLegal(input.view, capacity, input.league.settings);
     // A stale IR the reconciler holds by rule (his cut waits for his final
     // injury report, 2026-10-14) is handled, not a fault: said in the
-    // detail, never paged. The hold has an end; past it the fault is real.
-    const held = input.reserveHold && input.reserveHold.until > now ? input.reserveHold : null;
+    // detail, never paged. The hold has an end; past it, and past the slack
+    // the reconciler needs to record its intent (HOLD_SLACK_MS, 2026-12-02),
+    // the fault is real. A lock hold's `until` already carries its slack.
+    const held = input.reserveHold && input.reserveHold.until + (input.reserveHold.why === "lock" ? 0 : HOLD_SLACK_MS) > now ? input.reserveHold : null;
     // Likewise a stale IR whose activation is recorded and waiting for its
     // confirming look (2026-10-15): the move is chosen, the write is minutes
     // away. An intent past its life is forgotten by the store, so the fault
@@ -181,6 +183,7 @@ export function evaluateInvariants(input: InvariantInput): InvariantCheck[] {
     // with the man still on IR is a fault again within minutes.
     const heldNote = !held || !l.staleIr.includes(held.name) ? ""
       : held.why === "lock" ? `${held.name} stale on IR, a game is in progress and Sleeper locks reserve; the reconciler looks again by ${fmtZoned(held.until)}`
+      : held.until <= now ? `${held.name} stale on IR, his final-report hold ended ${fmtZoned(held.until)}; the reconciler's next look records the move`
       : `${held.name} stale on IR, cut held for his final injury report until ${fmtZoned(held.until)}`;
     const intentNote = intents.filter((i) => i.name !== held?.name).map((i) => `${i.name} stale on IR, his activation recorded ${fmtZoned(i.firstSeen)} and confirming on a second look`).join("; ");
     const notes = [heldNote, intentNote].filter(Boolean).join("; ");
