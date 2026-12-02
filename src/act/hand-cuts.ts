@@ -77,3 +77,35 @@ export function handLegalCuts(a: HandCutArgs): HandCuts {
   const cuts = cutOrder(a.roster.filter((p) => !kept.has(lower(p.name)) && !pendingDrop(p) && canDrop(p.name, [...a.roster], { ...DEFAULT_RAILS, protectTopN: 0 }).allowed));
   return { cuts, kept, covered };
 }
+
+// #region The second day (waivers.ts THE DAY CHECK, review of 2026-12-02)
+/** The hand tool's copy of the day check for an add or claim with a drop:
+ *  the swap's margin on the most recent earlier stored day's value. `line`
+ *  is what the tool prints; `refusal` is why it stops without --override
+ *  (null when the swap holds, or is not bound). */
+export interface SecondDay { line: string; refusal: string | null }
+export function secondDay(a: {
+  target: string; drop: string;
+  /** The ONE value of each on the earlier day; undefined = not in that day's table. */
+  targetPrior: number | undefined; dropPrior: number | undefined;
+  prior: { day: string; weeksLeft: number } | null;
+  /** The stream's cover swap, or a kicker or defense cut: the check never binds. */
+  exempt: boolean;
+  /** The per-week bar a swap must clear on the earlier day too. */
+  bar?: number;
+}): SecondDay {
+  const bar = a.bar ?? 1;
+  const stop = (why: string): SecondDay => ({
+    line: `second day: ${why}`,
+    refusal: a.exempt ? null : `the margin is one day old: under ${bar.toFixed(1)} points per week on ${a.prior?.day ? `${a.prior.day}'s` : "an earlier day's"} value. A cut is for the season; it must hold on a second day. --override to insist.`,
+  });
+  if (!a.prior) return stop("no earlier day's value is stored");
+  if (a.targetPrior === undefined) return stop(`${a.target} has no value on ${a.prior.day}`);
+  if (a.dropPrior === undefined) return stop(`${a.drop} has no value on ${a.prior.day}`);
+  const wk = Math.round(((a.targetPrior - a.dropPrior) / a.prior.weeksLeft) * 10) / 10;
+  return {
+    line: `second day: on ${a.prior.day} ${a.target} ${Math.round((a.targetPrior / a.prior.weeksLeft) * 10) / 10}/wk for ${a.drop} ${Math.round((a.dropPrior / a.prior.weeksLeft) * 10) / 10}/wk = ${wk >= 0 ? "+" : ""}${wk}/wk`,
+    refusal: wk >= bar || a.exempt ? null : stop("").refusal,
+  };
+}
+// #endregion

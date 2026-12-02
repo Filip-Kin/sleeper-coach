@@ -57,6 +57,10 @@ export interface RailPlayer {
   seasonPoints?: number;
   /** Rank at his position on seasonPoints, 1 = best. */
   seasonRank?: number;
+  /** His ONE value on the most recent earlier stored ET day (value-history.ts),
+   *  the second day a cut must clear its bar on. Absent = he was not in that
+   *  day's table: unknown, not zero. */
+  priorPoints?: number;
   /** Beyond the depth cap at his position (value.ts markSurplus): worth zero. */
   surplus?: boolean;
   /** Certain he will not play again this season (value.ts seasonOver). */

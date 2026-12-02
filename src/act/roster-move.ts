@@ -33,7 +33,8 @@ import { tokenGql, myRosterView, addFreeAgent, submitWaiverClaim, dropPlayers, u
 import { loadValues, liveStatusFromRosters, toRail, notPlaying, LAST_WEEK, markSurplus, type PlayerValue } from "../analysis/value.ts";
 import { DEFAULT_RAILS, canDrop } from "../analysis/rails.ts";
 import { SWAP_POSITIONS } from "../analysis/streaming.ts";
-import { handLegalCuts } from "./hand-cuts.ts";
+import { handLegalCuts, secondDay } from "./hand-cuts.ts";
+import { recordValues, priorValues, type PriorValues } from "../analysis/value-history.ts";
 import { bestLineup } from "../analysis/trade.ts";
 import { loadWeekFacts } from "../analysis/week-projections.ts";
 import { weekLineupGain, weekLockOf, stashCandidates, LONG_ABSENCE } from "../analysis/waivers.ts";
@@ -74,6 +75,18 @@ const week = Math.max(1, state.week || 1);
 const league = await sleeper.league(config.leagueId);
 const rosters = await leagueRosters(config.leagueId);
 const values = await loadValues(state.season || config.season, week, league.scoring_settings, liveStatusFromRosters(rosters), { forceRefresh: true });
+// THE DAY CHECK's second day (waivers.ts): store today's table, read the earlier one.
+let priorDay: PriorValues | null = null;
+try {
+  recordValues(values.values(), week);
+} catch (e) {
+  console.error("[value-history] record failed:", e instanceof Error ? e.message : String(e));
+}
+try {
+  priorDay = priorValues();
+} catch (e) {
+  console.error("[value-history] read failed:", e instanceof Error ? e.message : String(e));
+}
 const view = await myRosterView();
 // null: the leg could not be read. Nobody is then known to start, and this
 // week's lineup gain of a swap is unknown (no slot is known locked or open).
@@ -205,6 +218,15 @@ switch (cmd) {
       checkCut(drop, target);
       const gainWk = Math.round(((target.value - drop.value) / target.weeksLeft) * 10) / 10;
       console.log(`swap value: ${target.name} ${target.valueAvg}/wk for ${drop.name} ${drop.valueAvg}/wk = ${gainWk >= 0 ? "+" : ""}${gainWk}/wk`);
+      // The day check (waivers.ts THE DAY CHECK): the same margin on the most
+      // recent earlier stored day's value. Never at a kicker or defense, never
+      // the stream's cover swap.
+      const day = secondDay({
+        target: target.name, drop: drop.name, targetPrior: priorDay?.points.get(target.playerId), dropPrior: priorDay?.points.get(drop.playerId),
+        prior: priorDay ? { day: priorDay.day, weeksLeft: priorDay.weeksLeft } : null,
+        exempt: isCovered(drop) || SWAP_POSITIONS.has(drop.position),
+      });
+      console.log(day.line);
       // The stable check (waivers.ts verdict): a target who is not playing
       // now carries a rest-of-season feed built on an assumed return, so the
       // swap must hold on the full-season projection too, by the same bar.
@@ -243,6 +265,7 @@ switch (cmd) {
         console.log(`stream cover: ${drop.name} is off in week ${week}; ${target.name} plays it and takes his slot (${weekPoints.get(target.name)} this week); the add bar does not apply${enginePick && enginePick.playerId !== target.playerId ? `; the engine's pick is ${enginePick.name} (${Math.round(enginePick.value)} ROS vs ${Math.round(target.value)})` : ""}`);
       }
       if (gainWk < 1 && !cover && !OVERRIDE) { console.error("under 1.0 points per week: not a swap worth a drop. --override to insist."); process.exit(2); }
+      if (day.refusal && !OVERRIDE) { console.error(day.refusal); process.exit(2); }
       if (stableFails && !OVERRIDE) { console.error(`${unstableSide}, and the swap is under 1.0 points per week on the season projection: a cut is for the season; the Tuesday re-rate carries the injury's real length. --override to insist.`); process.exit(2); }
       // An add only: a claim's drop lands at the clear, after the week for the weekly run, and the engine never holds one.
       // No numbers, no decision: with the leg unread the week's cost of cutting a man who plays is unknown.

@@ -31,6 +31,7 @@ import { chooseLegalForcedDrops } from "../analysis/reconcile-plan.ts";
 import { keptStarters } from "../analysis/roster-fit.ts";
 import { DEFAULT_FAIRNESS } from "../analysis/trade-fair.ts";
 import { loadValues, liveStatusFromRosters, toRail, weeksLeft, markSurplus } from "../analysis/value.ts";
+import { recordValues, priorValues, type PriorValues } from "../analysis/value-history.ts";
 import { DropIntentStore, decideIntent, type DropIntent } from "./drop-intent.ts";
 import { DropRefused } from "../league/drop-ledger.ts";
 import { loadWeekProjections, byPlayerId, startableThisWeek, weekPointsThisWeek } from "../analysis/week-projections.ts";
@@ -132,6 +133,30 @@ async function main(): Promise<void> {
   // live injury status from the roster read, one stash rule. Every keep, drop,
   // add and claim below reads it and nothing else.
   const ros = await loadValues(season, week, league.scoring_settings, liveStatusFromRosters(rosters));
+  // THE DAY CHECK's second day (waivers.ts, value-history.ts): store today's
+  // table (the day's first reading stands) and read the most recent earlier
+  // ET day. Only a run for the NFL week as it is now records: a --week
+  // override plans on another week's table. A failure leaves `prior` null, so
+  // every move that costs a man waits; it never fails the run.
+  let prior: PriorValues | null = null;
+  // The write and the read each have their own try: a busy database that
+  // refuses the write must not hide history that is already stored.
+  try {
+    if (week === (state.week || week)) recordValues(ros.values(), week);
+  } catch (e) {
+    console.error("[value-history] record failed:", e instanceof Error ? e.message : String(e));
+  }
+  try {
+    prior = priorValues();
+  } catch (e) {
+    console.error("[value-history] read failed:", e instanceof Error ? e.message : String(e));
+    prior = null;
+  }
+  console.log(prior
+    ? `  value history: prior day ${prior.day} (week ${prior.week}), ${prior.points.size} players`
+    : "  value history: no earlier day stored; a swap that costs a man waits");
+  /** His ONE value on the prior day; absent = not in that day's table. */
+  const priorOf = (id: string): number | undefined => prior?.points.get(id);
   const liveStatus = overlayRosterStatus(players, mine);
   const roster: RailPlayer[] = markSurplus(myPlayerIds.map((id) => {
     const v = ros.get(id);
@@ -139,7 +164,7 @@ async function main(): Promise<void> {
     const name = dump?.full_name ?? (dump ? `${dump.first_name} ${dump.last_name}`.trim() : v?.name ?? id);
     const position = dump?.position ?? v?.position ?? (/^[A-Z]{2,4}$/.test(id) ? "DEF" : "?");
     const team = dump?.team ?? v?.team ?? (/^[A-Z]{2,4}$/.test(id) ? id : undefined);
-    const base: RailPlayer = v ? toRail(v) : { playerId: id, name, position, points: 0 };
+    const base: RailPlayer = v ? toRail(v, { priorPoints: priorOf(id) }) : { playerId: id, name, position, points: 0, priorPoints: priorOf(id) };
     return { ...base, name, position, onIr: false, injuryStatus: dump?.injury_status ?? base.injuryStatus, bye: byeWeek(team) ?? undefined };
   }));
   // Players spoken for by our own pending claims (R6): the adds leave the
@@ -164,7 +189,7 @@ async function main(): Promise<void> {
     const name = dump?.full_name ?? (dump ? `${dump.first_name} ${dump.last_name}`.trim() : v?.name ?? id);
     const position = dump?.position ?? v?.position ?? (/^[A-Z]{2,4}$/.test(id) ? "DEF" : "?");
     const team = dump?.team ?? v?.team ?? (/^[A-Z]{2,4}$/.test(id) ? id : undefined);
-    const base: RailPlayer = v ? toRail(v) : { playerId: id, name, position, points: 0 };
+    const base: RailPlayer = v ? toRail(v, { priorPoints: priorOf(id) }) : { playerId: id, name, position, points: 0, priorPoints: priorOf(id) };
     roster.push({ ...base, name, position, onIr: false, claimAdd: true, injuryStatus: dump?.injury_status ?? base.injuryStatus, bye: byeWeek(team) ?? undefined });
   }
   const nameOf = new Map(roster.map((p) => [p.playerId ?? "", p.name]));
@@ -243,7 +268,7 @@ async function main(): Promise<void> {
   for (const p of ros.values()) if (p.name) idByName.set(p.name, p.playerId);
 
   const available: AvailablePlayer[] = availableRos.map((p) => ({
-    ...toRail(p),
+    ...toRail(p, { priorPoints: priorOf(p.playerId) }),
     onWaivers: isOnWaivers(p.playerId, p.team),
     locked: isLocked(p.playerId, p.team),
     bye: byeWeek(p.team) ?? undefined, // so a candidate on a crowded bye is debited
@@ -303,7 +328,7 @@ async function main(): Promise<void> {
   // whoever the activation would cut when each comes back.
   const reserve: RailPlayer[] = view.reserve.map((e) => {
     const v = ros.get(e.playerId);
-    const base: RailPlayer = v ? toRail(v) : { playerId: e.playerId, name: e.name, position: e.position, points: 0 };
+    const base: RailPlayer = v ? toRail(v, { priorPoints: priorOf(e.playerId) }) : { playerId: e.playerId, name: e.name, position: e.position, points: 0, priorPoints: priorOf(e.playerId) };
     return { ...base, name: e.name, position: e.position, onIr: true, injuryStatus: e.injuryStatus ?? base.injuryStatus, bye: byeWeek(e.team) ?? undefined };
   });
   const rosterState: RosterState = {
@@ -328,6 +353,7 @@ async function main(): Promise<void> {
       (p) => weekFacts.begun(teamOfId(p.playerId ?? "")),
     ),
     canFill,
+    prior: prior ? { day: prior.day, weeksLeft: prior.weeksLeft } : null,
   };
 
   // Look ahead for a crowded STARTER bye we still have time to relieve (the

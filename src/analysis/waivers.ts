@@ -211,6 +211,11 @@ export interface RosterState {
    *  must hold him where he is: a starter in his slot, a bench body on the
    *  bench. Absent = nobody has kicked off, every slot is open. */
   weekLock?: WeekLock;
+  /** The earlier stored day the day check reads (value-history.ts; RailPlayer
+   *  priorPoints is each man's value on it). `undefined`: the caller keeps no
+   *  history and the day check is off (pure unit tests). `null`: history is
+   *  kept but no earlier day is stored, so every move the check binds waits. */
+  prior?: { day: string; weeksLeft: number } | null;
 }
 
 /** This week's locks on our own roster, by name. `slots` is the lineup on
@@ -289,6 +294,15 @@ function asLineup(p: RailPlayer): LineupPlayer {
 // Baseline is the current roster's starting total. Result is the starting total
 // of (roster minus the drop, plus the incoming). So dropping a starter correctly
 // shrinks the gain, and dropping a bench body correctly costs nothing.
+/** What lineupDelta measures. The three `prior` numbers are the same gaps on
+ *  the earlier stored day's values; null = unknown (a man missing from that
+ *  day's table, or no earlier day). */
+interface Delta {
+  gain: number; starts: boolean; benchGain: number; benchPerGame: number; seasonGain: number; seasonLineupGain: number;
+  priorBenchGain: number | null; priorPerGame: number | null; priorLineupGain: number | null;
+  against: string | null;
+}
+
 function lineupDelta(
   incoming: AvailablePlayer,
   dropName: string | null,
@@ -298,7 +312,7 @@ function lineupDelta(
    *  measured as for a no-drop path, against the cheapest body at the
    *  newcomer's own position, not against the spare. */
   seat = false,
-): { gain: number; starts: boolean; benchGain: number; benchPerGame: number; seasonGain: number; seasonLineupGain: number; against: string | null } {
+): Delta {
   // The stashed man stays in both sides. `points` is rest-of-season value
   // and already carries nothing for the weeks he misses, so the season
   // lineup with him in it is the honest baseline. Until 2026-10-02 he was
@@ -338,7 +352,25 @@ function lineupDelta(
   // A season starter the table does not list is unknown too: the gain reads as nothing.
   const seasonKnown = seasonBefore.starters.every((x) => x.points > 0);
   const seasonLineupGain = seasonKnown ? Math.round((seasonAfter - seasonBefore.total) * 10) / 10 : 0;
-  return { gain: Math.round((after.total - baseline) * 10) / 10, starts, benchGain, benchPerGame, seasonGain, seasonLineupGain, against: dropped?.name ?? null };
+  // THE SAME THREE GAPS ON THE EARLIER DAY'S VALUES (the day check, verdict).
+  // A man the earlier table does not list is unknown, never zero.
+  const swap = !!dropped && swappableFor(incoming, dropped);
+  const known = swap && incoming.priorPoints !== undefined && dropped!.priorPoints !== undefined;
+  const priorBenchGain = !swap ? 0 : known ? Math.round((incoming.priorPoints! - dropped!.priorPoints!) * 10) / 10 : null;
+  const priorWeeks = state.prior ? { weeksLeft: state.prior.weeksLeft } : null;
+  const priorPerGame = !swap ? 0 : known && priorWeeks
+    ? Math.round((incoming.priorPoints! / gamesLeft(incoming, priorWeeks) - dropped!.priorPoints! / gamesLeft(dropped!, priorWeeks)) * 10) / 10
+    : null;
+  const asPrior = (p: RailPlayer): LineupPlayer => ({ playerId: p.name, name: p.name, position: p.position, points: p.priorPoints ?? 0 });
+  const priorBefore = solveLineup(base.map(asPrior), state.startingSlots);
+  // Fails closed: a man who counts today (points > 0) with no row on the
+  // earlier day would read as 0 there, drop out of that lineup and inflate
+  // the newcomer's earlier gain. A body worth 0 today with no row (a defense
+  // the table does not list) is nothing either day and does not null it.
+  const priorLineupGain = incoming.priorPoints === undefined || base.some((p) => p.points > 0 && p.priorPoints === undefined)
+    ? null
+    : Math.round((solveLineup([...base.filter((p) => p.name !== dropName).map(asPrior), asPrior(incoming)], state.startingSlots).total - priorBefore.total) * 10) / 10;
+  return { gain: Math.round((after.total - baseline) * 10) / 10, starts, benchGain, benchPerGame, seasonGain, seasonLineupGain, priorBenchGain, priorPerGame, priorLineupGain, against: dropped?.name ?? null };
 }
 
 /** Games a player still has: the weeks left, less his bye if it is still to
@@ -430,6 +462,9 @@ interface PathEval {
   benchPerGame: number; // the same gap per game played, so a bye still to come is not an upgrade
   seasonGain: number; // incoming minus dropped on the full-season projection, the stable number
   seasonLineupGain: number; // the lineup gain with every body at his full-season projection
+  priorBenchGain: number | null; // benchGain on the earlier stored day's values; null = unknown
+  priorPerGame: number | null; // benchPerGame on the earlier day's values
+  priorLineupGain: number | null; // seasonLineupGain's shape on the earlier day's values
   against: string | null; // the man benchGain and seasonGain are measured against (the drop, or the cheapest same-position body on a seat path)
   /** A drop only the same-position upgrade rule allows (the top-N rail
    *  protects him). It may serve a bench upgrade, never a lineup-gain add. */
@@ -508,8 +543,7 @@ function evalPaths(incoming: AvailablePlayer, state: RosterState, cfg: WaiverCon
   };
   const evals = paths.map((p) => {
     const spare = isSpare(p.drop);
-    const { gain, starts, benchGain, benchPerGame, seasonGain, seasonLineupGain, against } = lineupDelta(incoming, p.drop, state, cfg.rails, spare);
-    return { ...p, gain, starts, benchGain, benchPerGame, seasonGain, seasonLineupGain, against, spare } as PathEval;
+    return { ...p, ...lineupDelta(incoming, p.drop, state, cfg.rails, spare), spare } as PathEval;
   });
   // Best lineup gain first; among equals drop nobody; then the bigger bench
   // gain (the cheapest body at the newcomer's own position, so a back
@@ -540,7 +574,7 @@ function evalPaths(incoming: AvailablePlayer, state: RosterState, cfg: WaiverCon
   const ordinary = evals.filter((e) => !e.upgradeOnly).sort(order);
   const direct = ordinary[0] && lineupEnough(ordinary[0]) ? ordinary : evals.sort(order);
   const starterNames = state.currentStarters ?? [];
-  const noDrop = (): Pick<PathEval, "gain" | "starts" | "benchGain" | "benchPerGame" | "seasonGain" | "seasonLineupGain" | "against"> => lineupDelta(incoming, null, state, cfg.rails);
+  const noDrop = (): Delta => lineupDelta(incoming, null, state, cfg.rails);
   // Who leaves when each player on IR after the move comes back. A return
   // with no legal cut at all is not offered (the activation would be stuck).
   const forecast = (active: RailPlayer[], reserveAfter: RailPlayer[], dropName: string | null = null): { returning: string[]; returnCuts: string[] } | null => {
@@ -747,7 +781,7 @@ export function planOne(
   return verdict(best);
 
   function verdict(best: PathEval): WaiverMove {
-  const { gain, starts, path, drop, benchGain, benchPerGame, seasonGain, seasonLineupGain, against } = best;
+  const { gain, starts, path, drop, benchGain, benchPerGame, seasonGain, seasonLineupGain, priorBenchGain, priorPerGame, priorLineupGain, against } = best;
   const irStash = best.irStash ?? null;
   const weeks = Math.max(1, state.weeksLeft ?? 14);
   // Last in the waiver order: a successful claim moves us nowhere, so a
@@ -811,21 +845,75 @@ export function planOne(
     : `${against} is not playing now (${againstPlayer?.injuryStatus}) and his feed has lost the week`;
   const cutSeasonBar = cfg.benchSwapMarginPerWeek * LAST_WEEK;
   const cutSeasonClaimBar = cfg.benchClaimMarginPerWeek * LAST_WEEK;
-  const stableSwap = (!held || seasonGain >= cutSeasonBar) && (!heldCut || seasonGain >= cutSeasonBar);
-  const stableClaim = (!held || seasonGain >= cutSeasonClaimBar) && (!heldCut || seasonGain >= cutSeasonClaimBar);
-  const stableLineup = (!held || seasonLineupGain >= cfg.freeAddMarginPts) && (!heldCutLineup || seasonGain >= cutSeasonBar);
-  const stableLineupClaim = (!held || seasonLineupGain >= cfg.claimMarginPts) && (!heldCutLineup || seasonGain >= cutSeasonClaimBar);
+  const seasonSwap = (!held || seasonGain >= cutSeasonBar) && (!heldCut || seasonGain >= cutSeasonBar);
+  const seasonClaim = (!held || seasonGain >= cutSeasonClaimBar) && (!heldCut || seasonGain >= cutSeasonClaimBar);
+  const seasonLineup = (!held || seasonLineupGain >= cfg.freeAddMarginPts) && (!heldCutLineup || seasonGain >= cutSeasonBar);
+  const seasonLineupClaim = (!held || seasonLineupGain >= cfg.claimMarginPts) && (!heldCutLineup || seasonGain >= cutSeasonClaimBar);
+  // THE DAY CHECK (review of 2026-12-02). On Wed 12-02 the planner cut Jordyn
+  // Tyson (WR, ROS 51.6, 111 on the season) for Chimere Dike (WR, ROS 56.9,
+  // 89 on the season) as "bench upgrade +5.3 ROS (1.1/week)", both men healthy
+  // and playing, so neither check above applied. The day before, Tyson read
+  // 55.5 (11.1/week) and Dike 48.5 or lower: the margin was -1.4/week or
+  // lower. One day's feed re-rate decided a cut for the season (Filip: "if a
+  // player is the weakest one day and the strongest the next day, you're
+  // checking the wrong numbers"; in doubt, no cut). The engine stored no value
+  // history, so no code could see it. Now a move that costs a skill man his
+  // seat, today or on a forecast return, must clear its bar on TWO days'
+  // values: today's live value and the stored value of the most recent
+  // earlier ET day (value-history.ts, RailPlayer.priorPoints). Either route
+  // (lineup gain, or bench upgrade per week and per game) justifying the move
+  // on the earlier day is enough: a man who was a bench upgrade yesterday and
+  // starts today has not appeared overnight. No earlier day stored, or a man
+  // missing from its table, is unknown: the move waits (no numbers, no
+  // decision). It never binds a move that costs nobody (an open seat, an IR
+  // stash whose only return cut is the newcomer, a spare kicker or defense),
+  // a kicker-for-kicker or defense swap, the stream (planStream) or a forced
+  // cut (a reserve activation, over the cap). Golden for Downs (154 against
+  // 136 ROS, 170 against 172 season, a healthy newcomer) stands once its
+  // margin holds on two days' values. `state.prior === undefined` turns the
+  // check off for callers that keep no history.
+  const droppedPlayer = drop ? state.roster.find((p) => p.name === drop) ?? null : null;
+  const needsDrop = drop !== null;
+  const dayBound = state.prior !== undefined
+    && ((needsDrop && !best.spare && !(droppedPlayer && SWAP_POSITIONS.has(droppedPlayer.position))) || laterCost.length > 0);
+  // The earlier lineup gain is a rest-of-season total over the earlier day's
+  // weeks left; the bar is for today's. Across a week rollover it is scaled
+  // to today's horizon.
+  const priorLineupToday = priorLineupGain !== null && state.prior ? Math.round(priorLineupGain * (weeks / state.prior.weeksLeft) * 10) / 10 : null;
+  const dayRoute = (lineupBar: number, perWeekBar: number): boolean => !dayBound || (!!state.prior
+    && ((priorLineupToday !== null && priorLineupToday >= lineupBar)
+      || (benchable && priorBenchGain !== null && priorPerGame !== null
+        && priorBenchGain >= perWeekBar * state.prior.weeksLeft && priorPerGame >= perWeekBar)));
+  const dayFree = dayRoute(cfg.freeAddMarginPts, cfg.benchSwapMarginPerWeek);
+  const dayClaim = dayRoute(cfg.claimMarginPts, cfg.benchClaimMarginPerWeek);
+  const stableSwap = seasonSwap && dayFree;
+  const stableClaim = seasonClaim && dayClaim;
+  const stableLineup = seasonLineup && dayFree;
+  const stableLineupClaim = seasonLineupClaim && dayClaim;
+  /** Why the earlier day does not carry the move, for the reason text. */
+  const dayWhy = (kind: "lineup" | "bench", todayText: string, lineupBar: number, perWeekBar: number): string => {
+    const prior = state.prior;
+    if (!prior) return `${todayText}, but no earlier day's value is stored: no cut on a margin one day old`;
+    // The lineup gain is unknown for any man who counts today; name a starter first.
+    const starters = new Set(state.currentStarters ?? []);
+    const lacks = kind === "lineup"
+      ? [incoming, ...state.roster.filter((p) => starters.has(p.name)), ...state.roster.filter((p) => p.points > 0)].find((p) => p.priorPoints === undefined)
+      : [incoming, againstPlayer].find((p) => p && p.priorPoints === undefined);
+    const unknown = kind === "lineup" ? priorLineupToday === null : priorBenchGain === null;
+    if (unknown) return `${todayText}, but ${lacks?.name ?? "a man"} has no value on ${prior.day}: no cut on a margin one day old`;
+    return kind === "lineup"
+      ? `${todayText}, but ${priorLineupToday! >= 0 ? "+" : ""}${priorLineupToday} on ${prior.day}'s value (needs ${lineupBar} on both days): no cut on a margin one day old`
+      : `${todayText}, but on ${prior.day}'s value he was ${(priorBenchGain! / prior.weeksLeft).toFixed(1)}/week against ${against ?? "the man he would replace"} (needs ${perWeekBar}/week on both days): no cut on a margin one day old`;
+  };
   /** The season reading behind a failed lineup check when the cut is the unstable side: the newcomer's gap to him. */
   const cutGapWhy = (cutNeeds: number): string => `on the season projection he is ${seasonGain >= 0 ? "+" : ""}${seasonGain} against ${against} (needs ${cutNeeds}/week over the season)`;
   const seasonLineupText = `${seasonLineupGain >= 0 ? "+" : ""}${seasonLineupGain}`;
   // A seat whose later cut is the first-shed man is a deferred swap too.
   const benchUpgrade = benchable && (drop !== null || path === "ir-stash" || laterCost.length > 0) && benchGain >= swapBar && benchPerGame >= cfg.benchSwapMarginPerWeek && stableSwap;
-  const droppedPlayer = drop ? state.roster.find((p) => p.name === drop) ?? null : null;
   const byeCredit = byeCreditFor(incoming, droppedPlayer, crowdedByes, cfg);
   const byeNote =
     byeCredit > 0 ? " [plays through a crowded upcoming bye]" : byeCredit < 0 ? " [on a crowded upcoming bye]" : "";
 
-  const needsDrop = drop !== null;
   // A seat that drops nobody today costs the roster whatever the returns
   // cut later, the newcomer himself aside: a seat he keeps only as long as
   // he is worth it costs nobody else anything.
@@ -869,7 +957,11 @@ export function planOne(
   // as a spent rental the week his feed loses his game (Harvey, 10-30): a
   // skill-position body not playing now keeps his seat unless the season
   // projection also puts him under the newcomer.
-  const seatStable = (p: RailPlayer): boolean => SWAP_POSITIONS.has(p.position) || !gameDayOut(p) || (p.seasonPoints ?? 0) <= (incoming.seasonPoints ?? 0);
+  // With history kept, a skill body is also a spent rental only if on the
+  // earlier day too he was worth no more than the newcomer (the day check).
+  const seatStable = (p: RailPlayer): boolean => SWAP_POSITIONS.has(p.position)
+    || ((!gameDayOut(p) || (p.seasonPoints ?? 0) <= (incoming.seasonPoints ?? 0))
+      && (state.prior === undefined || (state.prior !== null && p.priorPoints !== undefined && incoming.priorPoints !== undefined && p.priorPoints <= incoming.priorPoints)));
   const seatFree = laterCost.every((c) => (best.returning ?? []).includes(c) || c === cutFirst)
     && (!needsDrop || !!best.spare || (!!droppedPlayer && likeForLike(incoming.position, droppedPlayer.position) && droppedPlayer.points <= incoming.points && seatStable(droppedPlayer)));
   // Never the seat of a body the top-N rail protects (an upgradeOnly path):
@@ -929,11 +1021,19 @@ export function planOne(
       const unstableMove = (why: string): WaiverMove => heldCut && !held
         ? move("wait", false, false, `wait for the Tuesday re-rate: ${why}: no cut on a number that can swing`)
         : skip(`free agent, and ${why}: no cut on a number that can swing`);
-      if (!stableLineup && gain >= cfg.freeAddMarginPts) {
+      if (!seasonLineup && gain >= cfg.freeAddMarginPts) {
         return unstableMove(`${describe(best)} reads as +${gain} ROS to the lineup, but ${unstableWhy}; ${held ? `on the season projection the lineup gains ${seasonLineupText} (needs ${cfg.freeAddMarginPts})` : cutGapWhy(cfg.benchSwapMarginPerWeek)}`);
       }
-      if (!stableSwap && benchable && benchGain >= swapBar && benchPerGame >= cfg.benchSwapMarginPerWeek) {
+      if (!seasonSwap && benchable && benchGain >= swapBar && benchPerGame >= cfg.benchSwapMarginPerWeek) {
         return unstableMove(`${describe(best)} reads as a bench upgrade of +${benchGain} ROS, but ${unstableWhy}; on the season projection he is ${seasonGain >= 0 ? "+" : ""}${seasonGain} against ${against ?? "the man he would replace"} (needs ${cfg.benchSwapMarginPerWeek}/week over the season)`);
+      }
+      // The season checks pass and today's bar is met; only the earlier day
+      // does not carry it. A wait, not a skip: tomorrow's table may.
+      if (!dayFree && gain >= cfg.freeAddMarginPts) {
+        return move("wait", false, false, `wait for a second day's value: ${dayWhy("lineup", `${describe(best)} reads as +${gain} ROS to the lineup today`, cfg.freeAddMarginPts, cfg.benchSwapMarginPerWeek)}`);
+      }
+      if (!dayFree && benchable && benchGain >= swapBar && benchPerGame >= cfg.benchSwapMarginPerWeek) {
+        return move("wait", false, false, `wait for a second day's value: ${dayWhy("bench", `${describe(best)} reads as a bench upgrade of +${benchGain} ROS today`, cfg.freeAddMarginPts, cfg.benchSwapMarginPerWeek)}`);
       }
       return skip(`free agent, but ${describe(best)} lifts the lineup just +${gain} ROS and the bench ${benchGain >= 0 ? "+" : ""}${benchGain} (${benchPerGame >= 0 ? "+" : ""}${benchPerGame} a game; needs ${cfg.freeAddMarginPts} lineup or ${cfg.benchSwapMarginPerWeek}/week bench, in total and per game)`);
     }
@@ -960,15 +1060,25 @@ export function planOne(
     return move("waiver-claim", true, false, `worth a priority burn: ${why} — ${how}`);
   }
   // Not worth going last: wait for him to clear, then free-add for nothing.
-  const unstableBench = benchable && (drop !== null || path === "ir-stash") && benchGain >= claimSwapBar && benchPerGame >= cfg.benchClaimMarginPerWeek && !stableClaim;
-  const why = gain >= cfg.claimMarginPts && !stableLineupClaim
+  const benchTodayClaim = benchable && (drop !== null || path === "ir-stash") && benchGain >= claimSwapBar && benchPerGame >= cfg.benchClaimMarginPerWeek;
+  const unstableBench = benchTodayClaim && !seasonClaim;
+  // Today's bar is met and the season checks pass; the earlier day does not carry it.
+  const dayHeldLineup = gain >= cfg.claimMarginPts && startsOk && seasonLineupClaim && !dayClaim;
+  const dayHeldBench = benchTodayClaim && seasonClaim && !dayClaim;
+  const dayHeld = dayHeldLineup || dayHeldBench;
+  const why = gain >= cfg.claimMarginPts && !seasonLineupClaim
     ? `+${gain} ROS to the lineup on the feed, but ${unstableWhy}; ${held ? `the season-projection lineup gains only ${seasonLineupText} (needs ${cfg.claimMarginPts})` : cutGapWhy(cfg.benchClaimMarginPerWeek)}`
     : unstableBench
     ? `a bench upgrade of +${benchGain} ROS on the feed, but ${unstableWhy}; on the season projection he is ${seasonGain >= 0 ? "+" : ""}${seasonGain} against ${against} (needs ${cfg.benchClaimMarginPerWeek}/week over the season)`
+    : dayHeldLineup
+    ? dayWhy("lineup", `+${gain} ROS to the lineup today`, cfg.claimMarginPts, cfg.benchClaimMarginPerWeek)
+    : dayHeldBench
+    ? dayWhy("bench", `a bench upgrade of +${benchGain} ROS today`, cfg.claimMarginPts, cfg.benchClaimMarginPerWeek)
     : !bigEnough
     ? `only +${gain} ROS to the lineup, under the ${cfg.claimMarginPts}pt claim bar`
     : "would not start for us";
-  const then = heldCut && !held && (unstableBench || (gain >= cfg.claimMarginPts && !stableLineupClaim))
+  const then = dayHeld && !(unstableBench || (gain >= cfg.claimMarginPts && !seasonLineupClaim)) ? "wait for a second day's value, then free-add if he clears"
+    : heldCut && !held && (unstableBench || (gain >= cfg.claimMarginPts && !stableLineupClaim))
     ? "wait for the Tuesday re-rate, then for him to clear"
     : "wait for him to clear and free-add at no priority cost";
   return move("wait", false, false, `do NOT claim (${why}); ${then}`);

@@ -237,5 +237,5 @@ export function markSurplus<T extends RailPlayer>(roster: T[]): T[] {
     for (const p of healthy.slice(cap)) surplus.add(p.name);
   }
   if (!surplus.size) return roster;
-  return roster.map((p) => (surplus.has(p.name) ? { ...p, points: 0, seasonPoints: 0, surplus: true } : p));
+  return roster.map((p) => (surplus.has(p.name) ? { ...p, points: 0, seasonPoints: 0, priorPoints: 0, surplus: true } : p));
 }

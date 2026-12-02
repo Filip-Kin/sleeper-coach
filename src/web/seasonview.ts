@@ -12,6 +12,7 @@ import { describeScoring } from "../analysis/scoring.ts";
 import { loadRestOfSeason } from "../analysis/ros-projections.ts";
 import { evaluateTradeTwoSided } from "../analysis/trade-fair.ts";
 import { planWaivers, planOne } from "../analysis/waivers.ts";
+import { priorValues, type PriorValues } from "../analysis/value-history.ts";
 import {
   classifyStarter,
   sideOutlook,
@@ -971,6 +972,12 @@ async function buildIntent(week: number): Promise<IntentView> {
     waiversError = err instanceof Error ? err.message : String(err);
   }
 
+  // THE DAY CHECK's second day (waivers.ts), read only: the waiver run records.
+  // A failed read is no earlier day, so the move shows as waiting, as the engine has it.
+  let prior: PriorValues | null = null;
+  try { prior = priorValues(); } catch (err) { console.error("[value-history]", err instanceof Error ? err.message : String(err)); }
+  const priorOf = (id: string): number | undefined => prior?.points.get(id);
+
   // Candidate pool: the best unrostered players by rest-of-season projection.
   // Capped because planWaivers evaluates every drop path for every candidate, and
   // nobody is claiming the 60th best free agent.
@@ -990,13 +997,15 @@ async function buildIntent(week: number): Promise<IntentView> {
       onWaivers: onWaiversIds.has(p.playerId),
       team: p.team,
       playerId: p.playerId,
+      priorPoints: priorOf(p.playerId),
     }));
 
   const capacity = (league.roster_positions as string[]).filter((s) => s !== "IR" && s !== "TAXI").length;
   const reserveCount = ourView.reserve.length;
   const activeCount = ourView.active.length;
   const state = {
-    roster: ourTradeRoster,
+    roster: ourTradeRoster.map((p) => ({ ...p, priorPoints: priorOf(p.playerId) })),
+    prior: prior ? { day: prior.day, weeksLeft: prior.weeksLeft } : null,
     openBenchSlots: Math.max(0, capacity - activeCount),
     openIrSlots: Math.max(0, (settings.reserve_slots ?? 0) - reserveCount),
     startingSlots: startingSlots(league.roster_positions as string[]),
