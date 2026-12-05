@@ -144,16 +144,16 @@ ${people.map((p) => `- ${p.name} (${p.team}, ${p.position}, Sleeper status ${p.s
 
 For EACH player, use web search and read the actual reporting:
 - designation: any injury designation on this week's official report (Questionable, Doubtful, Out ...); null if he is not listed.
-- practice: his participation in the practices held so far this week: "full", "limited", "dnp" (did not participate), "none" (no practice held yet this week), or "unknown" (not found).
+- practice: his participation in the practices held so far this week: "full", "limited", "dnp" (did not participate), "none" (no practice held yet this week), or "unknown". Practice reports list only injured players: if his team's practice/injury report for this week has been published and he is NOT listed on it, he practised without limitation, so return "full" and say "not listed on the <date> report" in the summary. Use "unknown" only when no report of this week could be found at all.
 - hurtLastGame: true if he was hurt in, or left, his most recent game, or the reporting says he is dealing with an injury from it.
 - seasonOver: true if the team or a doctor has said his season is over (surgery, season-ending IR), or reporters say so.
 - confirmedBy: "team" if the team said it, "doctor" if a doctor or surgeon, "report" if reporters or insiders only, "none" if nothing.
-- confidence: high = team or doctor statement, or his team's official practice report read directly; medium = one reliable report; low = speculation or nothing recent.
+- confidence: high = a team or doctor statement, or his team's official practice/injury report for this week (or a full copy of it by a beat reporter or a major outlet) read directly, whether he is on it or not; medium = one reliable report; low = speculation or nothing recent.
 
 Use only reports dated in the last 7 days. Ignore articles from earlier seasons. If no injury news exists for a player, confirm from his team's official practice/injury report for this week (or a beat reporter's post of it) that he is not listed, and cite it.
 
 Your reply must END with a single JSON object and nothing after it:
-{"players":[{"name":"<exact name from the list>","designation":<"Questionable" or null>,"practice":"full|limited|dnp|none|unknown","hurtLastGame":<true|false>,"seasonOver":<true|false>,"confirmedBy":"team|doctor|report|none","confidence":"high|medium|low","injury":"<injury or empty>","summary":"<one or two sentences of what the reporting says, with dates>","reportDate":"<YYYY-MM-DD of the newest report you relied on>","sources":["<URL you actually read>"]}]}
+{"players":[{"name":"<exact name from the list>","designation":<"Questionable" or null>,"practice":"full|limited|dnp|none|unknown","hurtLastGame":<true|false>,"seasonOver":<true|false>,"confirmedBy":"team|doctor|report|none","confidence":"high|medium|low","injury":"<injury or empty>","summary":"<one or two sentences of what the reporting says, with dates>","reportDate":"<YYYY-MM-DD of the newest report you relied on; when he is not listed, the date of the report he is absent from>","sources":["<URL you actually read>"]}]}
 Every entry MUST list at least one source URL you actually read. If nothing reliable was found for a player, leave him out.`;
 
 /** Read these men's health and merge it into the file. Never throws: a timeout
