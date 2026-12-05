@@ -37,8 +37,8 @@ import { DropRefused } from "../league/drop-ledger.ts";
 import { loadWeekProjections, byPlayerId, startableThisWeek, weekPointsThisWeek } from "../analysis/week-projections.ts";
 import { startingSlots } from "../analysis/lineup.ts";
 import {
-  planWaivers, bestClaim, upcomingByeCrunch, crowdedByeWeeks, irOpportunities, stashCandidates, claimFallbackAllowed, weekLockOf,
-  DEFAULT_WAIVERS, type AvailablePlayer, type RosterState,
+  planWaivers, bestClaim, claimAfterFreeAdds, landMove, upcomingByeCrunch, crowdedByeWeeks, irOpportunities, stashCandidates, claimFallbackAllowed, weekLockOf,
+  DEFAULT_WAIVERS, type AvailablePlayer, type LandedMove, type RosterState,
 } from "../analysis/waivers.ts";
 import type { RailPlayer } from "../analysis/rails.ts";
 import { byeWeek } from "../data/byes.ts";
@@ -409,7 +409,11 @@ async function main(): Promise<void> {
     }
     moves = planWaivers(available, rosterState, waiverCfg, crowdedByes);
   }
-  let claim = bestClaim(moves);
+  // The claim is planned on the roster as the plan's free adds leave it
+  // (claimAfterFreeAdds); the plain plan's claim is kept for the report.
+  let plainClaim = bestClaim(moves);
+  let claimPlan = claimAfterFreeAdds(available, rosterState, waiverCfg, crowdedByes);
+  let claim = claimPlan.claim;
   let freeAdds = moves.filter((m) => m.kind === "free-add");
   const froze = freezeState();
   // After a move lands the plan is stale: the seat is taken, the stashed
@@ -417,21 +421,17 @@ async function main(): Promise<void> {
   // open seats get two pickups in one run (Filip, 2026-10-06: "two players
   // injured means we can pick up two players"). A claim's add is counted
   // as ours (claimAdd) and his seat held; a free add is simply ours.
-  const applyLanded = (m: { add: string; drop: string | null; irStash: string | null; dropPath: string }, asClaim: boolean): void => {
-    const inc = available.find((p) => p.name === m.add);
-    available.splice(0, available.length, ...available.filter((p) => p.name !== m.add));
-    if (inc) rosterState.roster.push(asClaim ? { ...inc, claimAdd: true } : { ...inc });
-    if (m.drop) rosterState.roster.splice(0, rosterState.roster.length, ...rosterState.roster.filter((p) => p.name !== m.drop));
-    if (m.dropPath === "ir-stash" && m.irStash) {
-      const stashed = rosterState.roster.find((p) => p.name === m.irStash);
-      rosterState.roster.splice(0, rosterState.roster.length, ...rosterState.roster.filter((p) => p.name !== m.irStash));
-      if (stashed) (rosterState.reserve ??= []).push({ ...stashed, onIr: true });
-      rosterState.openIrSlots = Math.max(0, rosterState.openIrSlots - 1);
-    } else if (!m.drop) {
-      rosterState.openBenchSlots = Math.max(0, rosterState.openBenchSlots - 1);
-    }
+  const applyLanded = (m: LandedMove, asClaim: boolean): void => {
+    const next = landMove(available, rosterState, m, asClaim);
+    available.splice(0, available.length, ...next.available);
+    rosterState.roster.splice(0, rosterState.roster.length, ...next.state.roster);
+    rosterState.reserve = next.state.reserve;
+    rosterState.openIrSlots = next.state.openIrSlots;
+    rosterState.openBenchSlots = next.state.openBenchSlots;
     moves = planWaivers(available, rosterState, waiverCfg, crowdedByes);
-    claim = bestClaim(moves);
+    plainClaim = bestClaim(moves);
+    claimPlan = claimAfterFreeAdds(available, rosterState, waiverCfg, crowdedByes);
+    claim = claimPlan.claim;
     freeAdds = moves.filter((x) => x.kind === "free-add");
   };
 
@@ -550,6 +550,10 @@ async function main(): Promise<void> {
     // the team (depthPts), not against a bench player he is not replacing.
     const worth = m.rental ? `this week +${m.weekGainPts}` : m.kind === "free-add" && !m.drop && m.depthPts > 0 ? `team +${m.depthPts}` : `bench ${m.benchGainPts >= 0 ? "+" : ""}${m.benchGainPts} ROS`;
     console.log(`  [${m.kind}] ${m.add} (${m.position}, lineup +${m.gainPts}, ${worth})${drop}${bye} — ${m.reason}`);
+  }
+  if (plainClaim && plainClaim.add !== claim?.add && claimPlan.landed.length) {
+    const seat = plainClaim.drop ? `drop ${plainClaim.drop}` : plainClaim.irStash ? `${plainClaim.irStash} to IR` : "open slot";
+    console.log(`  claim ${plainClaim.add} (${seat}): waits, free add ${claimPlan.landed.map((m) => m.add).join(", ")} first${claim ? `; claim after them: ${claim.add}` : ""}`);
   }
   console.log(`  single best claim: ${claim ? `${claim.add} (lineup +${claim.gainPts}, bench +${claim.benchGainPts} ROS${claim.drop ? `, drop ${claim.drop}` : claim.irStash ? `, ${claim.irStash} to IR first` : ""})` : "none worth a priority burn"}`);
 

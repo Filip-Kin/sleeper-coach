@@ -1220,6 +1220,92 @@ export function bestClaim(moves: WaiverMove[]): WaiverMove | null {
   return moves.find((m) => m.kind === "waiver-claim") ?? null;
 }
 
+// #region claim after the free adds
+// A claim is judged on the roster as the plan's free adds leave it: a seat a
+// free agent can take is not spent on a claim (a priority burn) for a lesser
+// man (2026-12-05: Josh Downs for Dak Prescott's seat while Caleb Douglas and
+// Jordyn Tyson were free for it).
+
+/** The fields of a move that change the roster when it lands. */
+export type LandedMove = Pick<WaiverMove, "add" | "drop" | "irStash" | "dropPath">;
+
+/** `available` and `state` after a move lands, as NEW objects (nothing in
+ *  the inputs changes). The newcomer leaves the pool and joins the roster
+ *  (marked claimAdd for a claim: counted as ours, his seat held); a drop
+ *  leaves it; an ir-stash moves the man to reserve and uses an IR slot; an
+ *  add with no drop uses an open bench slot. Every other field of the state
+ *  (weekPoints, prior, healthRead, ...) and of each player (health,
+ *  priorPoints, ...) carries over. */
+export function landMove(available: AvailablePlayer[], state: RosterState, move: LandedMove, asClaim: boolean): { available: AvailablePlayer[]; state: RosterState } {
+  const inc = available.find((p) => p.name === move.add);
+  let roster = state.roster.slice();
+  if (inc) roster.push(asClaim ? { ...inc, claimAdd: true } : { ...inc });
+  if (move.drop) roster = roster.filter((p) => p.name !== move.drop);
+  const next: RosterState = { ...state, roster };
+  if (move.dropPath === "ir-stash" && move.irStash) {
+    const stashed = roster.find((p) => p.name === move.irStash);
+    next.roster = roster.filter((p) => p.name !== move.irStash);
+    next.reserve = [...(state.reserve ?? []), ...(stashed ? [{ ...stashed, onIr: true }] : [])];
+    next.openIrSlots = Math.max(0, state.openIrSlots - 1);
+  } else if (!move.drop) {
+    next.openBenchSlots = Math.max(0, state.openBenchSlots - 1);
+  }
+  return { available: available.filter((p) => p.name !== move.add), state: next };
+}
+
+/** Does this free add take the seat the claim takes, and beat it on the
+ *  plan's own measures? Same cost: the same drop, the same IR stash, or both
+ *  an open bench slot (with one left, the two compete for it). A rental free
+ *  add never outranks a season claim; a rental claim yields to any season
+ *  free add and to a rental one with at least its week gain. */
+function contends(freeAdd: WaiverMove, claim: WaiverMove, state: RosterState): boolean {
+  const sameCost = claim.drop
+    ? freeAdd.drop === claim.drop
+    : claim.dropPath === "ir-stash" && claim.irStash
+      ? freeAdd.dropPath === "ir-stash" && freeAdd.irStash === claim.irStash
+      : !freeAdd.drop && freeAdd.dropPath !== "ir-stash" && state.openBenchSlots <= 1;
+  if (!sameCost) return false;
+  if (freeAdd.rental && !(claim.rental && freeAdd.weekGainPts >= claim.weekGainPts)) return false;
+  return freeAdd.gainPts >= claim.gainPts && freeAdd.benchGainPts >= claim.benchGainPts;
+}
+
+/** The claim to record or file. The plain plan's claim stands unless a free
+ *  add for the same seat is at least as good (`contends`); then the plan's
+ *  free adds are landed on a copy (up to `maxAdds`, each the first free-add
+ *  of a fresh plan, as the adds loop does) and the claim is the best claim of
+ *  the plan that remains. No plain claim: none, and nothing simulated (a claim
+ *  that only appears after adds land is found by the run after they land).
+ *  `landed` lists the free adds simulated. A claim that would drop or stash a
+ *  man the simulation only just added is no claim (he is not on the roster
+ *  yet). */
+export function claimAfterFreeAdds(
+  available: AvailablePlayer[],
+  state: RosterState,
+  cfg: WaiverConfig = DEFAULT_WAIVERS,
+  crowdedByes: Set<number> = new Set(),
+  maxAdds = 3,
+): { claim: WaiverMove | null; landed: WaiverMove[] } {
+  let moves = planWaivers(available, state, cfg, crowdedByes);
+  const plain = bestClaim(moves);
+  if (!plain) return { claim: null, landed: [] };
+  if (!moves.some((m) => m.kind === "free-add" && contends(m, plain, state))) return { claim: plain, landed: [] };
+  let pool = available;
+  let st = state;
+  const landed: WaiverMove[] = [];
+  while (landed.length < maxAdds) {
+    const add = moves.find((m) => m.kind === "free-add");
+    if (!add) break;
+    ({ available: pool, state: st } = landMove(pool, st, add, false));
+    landed.push(add);
+    moves = planWaivers(pool, st, cfg, crowdedByes);
+  }
+  const claim = bestClaim(moves);
+  const fresh = new Set(landed.map((m) => m.add));
+  if (claim && ((claim.drop && fresh.has(claim.drop)) || (claim.irStash && fresh.has(claim.irStash)))) return { claim: null, landed };
+  return { claim, landed };
+}
+// #endregion
+
 // #region upcoming-bye lookahead
 //
 // The week-8 hole (four starters: McCaffrey, Nico Collins, Etienne, Evans; about
