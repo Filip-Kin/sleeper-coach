@@ -247,8 +247,9 @@ describe("2026-12-02, week 13: Dike for Tyson on a margin one day old", () => {
     expect(roster.find((p) => p.name === "Third QB")!.priorPoints).toBe(0);
     const wp = wpWith(["New QB", 0]);
     const st = stateFor(DAY1, { weekPoints: wp, canFill: plays(wp) }, roster);
-    const qb = made("New QB", { position: "QB", points: 30, seasonPoints: 50 });
-    const m = planOne({ ...qb, priorPoints: 25 }, st, DEFAULT_WAIVERS);
+    // 80 beats Prescott (71.6), our QB2: he is inside the depth cap after the move (surplus-newcomer.replay.test.ts).
+    const qb = made("New QB", { position: "QB", points: 80, seasonPoints: 50 });
+    const m = planOne({ ...qb, priorPoints: 75 }, st, DEFAULT_WAIVERS);
     expect(m.kind).toBe("free-add");
     expect(m.drop).toBe("Third QB");
     const unknown = planOne(qb, st, DEFAULT_WAIVERS);

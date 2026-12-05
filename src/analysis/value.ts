@@ -239,3 +239,15 @@ export function markSurplus<T extends RailPlayer>(roster: T[]): T[] {
   if (!surplus.size) return roster;
   return roster.map((p) => (surplus.has(p.name) ? { ...p, points: 0, seasonPoints: 0, priorPoints: 0, surplus: true } : p));
 }
+
+/** Would the newcomer be surplus on the roster as it stands after the move?
+ *  `after` is that roster: ours less the drop and less a man stashed on IR,
+ *  plus the newcomer (appended when absent). The rule is markSurplus's own,
+ *  run on the after-roster, so there is one definition: a healthy man beyond
+ *  DEPTH_CAP at his position by points, then season points, then name. A
+ *  newcomer who is himself a protected stash (returnsBeforePlayoffs) or on IR
+ *  is exempt there, and so here. Pure. */
+export function surplusNewcomer(after: RailPlayer[], incoming: RailPlayer): boolean {
+  const roster = after.some((p) => p.name === incoming.name) ? after : [...after, incoming];
+  return markSurplus(roster).find((p) => p.name === incoming.name)?.surplus === true;
+}

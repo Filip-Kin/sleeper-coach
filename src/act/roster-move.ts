@@ -30,7 +30,7 @@ import { sleeper } from "../sleeper/client.ts";
 import { leagueRosters, weekSchedule } from "../sleeper/graphql.ts";
 import { forcedCutNotBefore, fmtZoned } from "./reserve-hold.ts";
 import { tokenGql, myRosterView, addFreeAgent, submitWaiverClaim, dropPlayers, updateReserve, currentStarters, cancelWaiverClaim } from "../league/api.ts";
-import { loadValues, liveStatusFromRosters, toRail, notPlaying, LAST_WEEK, markSurplus, type PlayerValue } from "../analysis/value.ts";
+import { loadValues, liveStatusFromRosters, toRail, notPlaying, LAST_WEEK, markSurplus, surplusNewcomer, DEPTH_CAP, type PlayerValue } from "../analysis/value.ts";
 import { DEFAULT_RAILS, canDrop } from "../analysis/rails.ts";
 import { SWAP_POSITIONS } from "../analysis/streaming.ts";
 import { handLegalCuts, secondDay } from "./hand-cuts.ts";
@@ -216,6 +216,15 @@ switch (cmd) {
     if (taken.has(target.playerId)) { console.error("he is on a roster"); process.exit(2); }
     const full = view.active.length + pending.slotsNeeded >= cap;
     if (full && !drop) { console.error(`roster full (${view.active.length} + ${pending.slotsNeeded} held); name a --drop. Cheapest legal cut: ${legalCuts[0]?.name}`); process.exit(2); }
+    // The depth cap on the roster as it stands after the move (waivers.ts
+    // asAfterMove, the planner's own rule): a newcomer beyond the cap at his
+    // position is worth zero, so no cut buys him.
+    const afterMove = [...rail.filter((p) => p.playerId !== drop?.playerId), toRail(target)];
+    if (surplusNewcomer(afterMove, toRail(target))) {
+      console.error(`\n${target.name} would be the ${(DEPTH_CAP[target.position] ?? 0) + 1}rd ${target.position} after this move (beyond the depth cap of ${DEPTH_CAP[target.position]}): worth zero.`);
+      if (!OVERRIDE) { console.error("refusing without --override \"<reason>\""); process.exit(2); }
+      console.error(`override given: ${OVERRIDE}`);
+    }
     if (drop) {
       checkCut(drop, target);
       const gainWk = Math.round(((target.value - drop.value) / target.weeksLeft) * 10) / 10;

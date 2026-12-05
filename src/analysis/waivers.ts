@@ -1,7 +1,7 @@
 import { canDrop, DEFAULT_RAILS, type RailPlayer, type RailConfig } from "./rails.ts";
 import { solveLineup, type LineupPlayer } from "./lineup.ts";
 import { irEligible as ruleIrEligible, type Settings } from "../sleeper/rules.ts";
-import { LAST_WEEK, notPlaying } from "./value.ts";
+import { LAST_WEEK, notPlaying, surplusNewcomer, DEPTH_CAP } from "./value.ts";
 import { healthDoubt } from "./health.ts";
 import { byeAwareLineupTotal, depthInsurance, DEFAULT_FAIRNESS } from "./trade-fair.ts";
 import { chooseForcedDrops, keptStarters } from "./roster-fit.ts";
@@ -252,6 +252,8 @@ export type DropPath = "bench-slot" | "ir-stash" | "drop" | "none";
 
 export interface WaiverMove {
   kind: MoveKind;
+  /** The newcomer's health is in doubt (health.ts healthDoubt): the season bar held him. Ranks after a clear man (planWaivers). */
+  healthDoubt?: string;
   add: string;
   position: string;
   onWaivers: boolean;
@@ -311,10 +313,28 @@ interface Delta {
   gain: number; starts: boolean; benchGain: number; benchPerGame: number; seasonGain: number; seasonLineupGain: number;
   priorBenchGain: number | null; priorPerGame: number | null; priorLineupGain: number | null;
   against: string | null;
+  /** The newcomer would be beyond the depth cap after this move (value.ts surplusNewcomer): every number above is measured with him at zero. */
+  newcomerSurplus: boolean;
 }
 
+// #region the newcomer on the roster after the move
+/** The newcomer as the season measures see him: on the roster as it stands
+ *  AFTER the move (ours, less the drop, less a man stashed on IR, plus him),
+ *  a man beyond the depth cap at his position is worth zero, exactly as
+ *  markSurplus makes the surplus men already on our roster (2026-12-05: Bo
+ *  Nix planned for the third quarterback, Dak Prescott, "bench upgrade
+ *  +83.9", though after the move Nix would himself be the third). A newcomer
+ *  inside the cap is returned as he is. This week's numbers never use it. */
+function asAfterMove<T extends RailPlayer>(incoming: T, roster: RailPlayer[], dropName: string | null, stashName: string | null): { player: T; surplus: boolean } {
+  if (!(incoming.position in DEPTH_CAP)) return { player: incoming, surplus: false };
+  const after = roster.filter((p) => p.name !== dropName && p.name !== stashName);
+  if (!surplusNewcomer([...after, incoming], incoming)) return { player: incoming, surplus: false };
+  return { player: { ...incoming, points: 0, seasonPoints: 0, priorPoints: 0, surplus: true }, surplus: true };
+}
+// #endregion
+
 function lineupDelta(
-  incoming: AvailablePlayer,
+  incomingAsListed: AvailablePlayer,
   dropName: string | null,
   state: RosterState,
   rails: RailConfig = DEFAULT_RAILS,
@@ -322,7 +342,11 @@ function lineupDelta(
    *  measured as for a no-drop path, against the cheapest body at the
    *  newcomer's own position, not against the spare. */
   seat = false,
+  /** The man this path stashes on IR: he leaves the active roster, so he
+   *  does not count toward a depth cap. */
+  stashName: string | null = null,
 ): Delta {
+  const { player: incoming, surplus: newcomerSurplus } = asAfterMove(incomingAsListed, state.roster, dropName, stashName);
   // The stashed man stays in both sides. `points` is rest-of-season value
   // and already carries nothing for the weeks he misses, so the season
   // lineup with him in it is the honest baseline. Until 2026-10-02 he was
@@ -333,7 +357,7 @@ function lineupDelta(
   const baseline = solveLineup(base.map(asLineup), state.startingSlots).total;
   const kept = base.filter((p) => p.name !== dropName).map(asLineup);
   const after = solveLineup([...kept, asLineup(incoming)], state.startingSlots);
-  const starts = after.starters.some((s) => s.playerId === incoming.name);
+  const starts = !newcomerSurplus && after.starters.some((s) => s.playerId === incoming.name);
   // Bench gain: what the add is worth against the man he replaces. For a
   // drop path that is the dropped player; for a no-drop path (open slot, IR
   // stash) it is the cheapest bench body we could otherwise have cut, since
@@ -380,7 +404,7 @@ function lineupDelta(
   const priorLineupGain = incoming.priorPoints === undefined || base.some((p) => p.points > 0 && p.priorPoints === undefined)
     ? null
     : Math.round((solveLineup([...base.filter((p) => p.name !== dropName).map(asPrior), asPrior(incoming)], state.startingSlots).total - priorBefore.total) * 10) / 10;
-  return { gain: Math.round((after.total - baseline) * 10) / 10, starts, benchGain, benchPerGame, seasonGain, seasonLineupGain, priorBenchGain, priorPerGame, priorLineupGain, against: dropped?.name ?? null };
+  return { gain: Math.round((after.total - baseline) * 10) / 10, starts, benchGain, benchPerGame, seasonGain, seasonLineupGain, priorBenchGain, priorPerGame, priorLineupGain, against: dropped?.name ?? null, newcomerSurplus };
 }
 
 /** Games a player still has: the weeks left, less his bye if it is still to
@@ -405,7 +429,11 @@ export function gamesLeft(p: { bye?: number }, state: Pick<RosterState, "weeksLe
  *  in a bye week and is next in line behind three starters is worth points.
  *  A newcomer who is not playing now covers nobody, so he gets the lineup
  *  term only. */
-export function depthGain(incoming: RailPlayer, state: Pick<RosterState, "roster" | "startingSlots" | "weeksLeft">): number {
+export function depthGain(incomingAsListed: RailPlayer, state: Pick<RosterState, "roster" | "startingSlots" | "weeksLeft">, stashName: string | null = null): number {
+  // A third quarterback (beyond DEPTH_CAP once any stashed man has left the
+  // active roster) is worth nothing, whatever his points.
+  const { player: incoming, surplus } = asAfterMove(incomingAsListed, state.roster, null, stashName);
+  if (surplus) return 0;
   const weeks = Math.max(1, state.weeksLeft ?? 14);
   const first = LAST_WEEK - weeks + 1;
   const upcoming = Array.from({ length: weeks }, (_, i) => first + i);
@@ -475,6 +503,7 @@ interface PathEval {
   priorBenchGain: number | null; // benchGain on the earlier stored day's values; null = unknown
   priorPerGame: number | null; // benchPerGame on the earlier day's values
   priorLineupGain: number | null; // seasonLineupGain's shape on the earlier day's values
+  newcomerSurplus: boolean; // beyond the depth cap after this path's move: valued at zero
   against: string | null; // the man benchGain and seasonGain are measured against (the drop, or the cheapest same-position body on a seat path)
   /** A drop only the same-position upgrade rule allows (the top-N rail
    *  protects him). It may serve a bench upgrade, never a lineup-gain add. */
@@ -584,7 +613,7 @@ function evalPaths(incoming: AvailablePlayer, state: RosterState, cfg: WaiverCon
   const ordinary = evals.filter((e) => !e.upgradeOnly).sort(order);
   const direct = ordinary[0] && lineupEnough(ordinary[0]) ? ordinary : evals.sort(order);
   const starterNames = state.currentStarters ?? [];
-  const noDrop = (): Delta => lineupDelta(incoming, null, state, cfg.rails);
+  const noDrop = (stash: string | null = null): Delta => lineupDelta(incoming, null, state, cfg.rails, false, stash);
   // Who leaves when each player on IR after the move comes back. A return
   // with no legal cut at all is not offered (the activation would be stuck).
   const forecast = (active: RailPlayer[], reserveAfter: RailPlayer[], dropName: string | null = null): { returning: string[]; returnCuts: string[] } | null => {
@@ -626,7 +655,7 @@ function evalPaths(incoming: AvailablePlayer, state: RosterState, cfg: WaiverCon
     const f = forecast(active, [...(state.reserve ?? []), stashable]);
     if (f) {
       const own = f.returnCuts[f.returning.indexOf(stashable.name)];
-      out.push({ path: "ir-stash", drop: null, irStash: stashable.name, ...noDrop(), ...f,
+      out.push({ path: "ir-stash", drop: null, irStash: stashable.name, ...noDrop(stashable.name), ...f,
         reason: `stash ${stashable.name} (${stashable.injuryStatus ?? "injured"}) on IR (no drop; on his return ${own === incoming.name ? "the newcomer" : own === stashable.name ? "he himself" : own} goes)` });
     }
   }
@@ -791,7 +820,7 @@ export function planOne(
   return verdict(best);
 
   function verdict(best: PathEval): WaiverMove {
-  const { gain, starts, path, drop, benchGain, benchPerGame, seasonGain, seasonLineupGain, priorBenchGain, priorPerGame, priorLineupGain, against } = best;
+  const { gain, starts, path, drop, benchGain, benchPerGame, seasonGain, seasonLineupGain, priorBenchGain, priorPerGame, priorLineupGain, against, newcomerSurplus } = best;
   const irStash = best.irStash ?? null;
   const weeks = Math.max(1, state.weeksLeft ?? 14);
   // Last in the waiver order: a successful claim moves us nowhere, so a
@@ -965,7 +994,7 @@ export function planOne(
   // against 5.1).
   const noneAtPosition = !state.roster.some((p) => p.position === incoming.position);
   const depthPts = !costless ? 0
-    : DEPTH_POSITIONS.has(incoming.position) ? depthGain(incoming, state)
+    : DEPTH_POSITIONS.has(incoming.position) ? depthGain(incoming, state, irStash)
     : starts && gain > 0 && (noneAtPosition || gain >= cfg.freeAddMarginPts) ? gain : 0;
   // Below this an extra body is noise: 27 of the 70 best free agents of
   // 2026-09-30 cleared zero, down to an 83-point back worth 0.1.
@@ -1032,7 +1061,9 @@ export function planOne(
       : reason;
     return { ...base, kind: k, drop, dropPath: path, irStash, rental, weekGainPts: weekGain, gainPts: gain, benchGainPts: benchGain, startsForUs: starts, priorityWorthy: k === kind && priorityWorthy, byeCredit, depthPts,
       ...(needsHealth ? { needsHealth: true } : {}),
-      score: rental ? weekGain : costless ? depthPts : Math.round((gain + byeCredit) * 10) / 10, reason: why + byeNote };
+      ...(doubt !== null ? { healthDoubt: doubt } : {}),
+      score: rental ? weekGain : costless ? depthPts : Math.round((gain + byeCredit) * 10) / 10,
+      reason: why + byeNote + (doubt !== null && (k === "free-add" || k === "waiver-claim") ? ` [health in doubt: ${doubt}; the season bar holds]` : "") };
   };
 
   // A move that would LOWER our starting lineup is never made, whatever the raw
@@ -1047,6 +1078,9 @@ export function planOne(
   }
 
   const how = drop ? `drop ${drop}` : path === "ir-stash" ? best.reason : "open bench slot, no drop";
+  // A newcomer beyond the depth cap after the move is worth zero (asAfterMove):
+  // the plain reason, in place of "+0" and "adds only 0".
+  const surplusWhy = `${incoming.name} would be the ${(DEPTH_CAP[incoming.position] ?? 0) + 1}rd ${incoming.position} after this move (beyond the depth cap of ${DEPTH_CAP[incoming.position]}): worth zero`;
   if (free) {
     // Costless to our waiver position. Into an open bench slot, take the
     // body only if he is worth something to the team (depthGain): a player
@@ -1084,10 +1118,12 @@ export function planOne(
       if (!dayFree && benchable && benchGain >= swapBar && benchPerGame >= cfg.benchSwapMarginPerWeek) {
         return move("wait", false, false, `wait for a second day's value: ${dayWhy("bench", `${describe(best)} reads as a bench upgrade of +${benchGain} ROS today`, cfg.freeAddMarginPts, cfg.benchSwapMarginPerWeek)}`);
       }
+      if (newcomerSurplus) return skip(`free agent, but ${surplusWhy} (${describe(best)})`);
       return skip(`free agent, but ${describe(best)} lifts the lineup just +${gain} ROS and the bench ${benchGain >= 0 ? "+" : ""}${benchGain} (${benchPerGame >= 0 ? "+" : ""}${benchPerGame} a game; needs ${cfg.freeAddMarginPts} lineup or ${cfg.benchSwapMarginPerWeek}/week bench, in total and per game)`);
     }
     if (costless && (depthPts <= 0 || depthPts < depthFloor)) {
       if (rentalOk) return move(kind, false, true, `${label} — ${how}; one-week rental, +${weekGain} this week`);
+      if (newcomerSurplus) return skip(`free agent and a bench slot is open, but ${surplusWhy}`);
       return skip(DEPTH_POSITIONS.has(incoming.position)
         ? `free agent and a bench slot is open, but he adds only ${depthPts} to the team over the season (needs ${cfg.openSlotMinPts}): no week he would start, nobody he would cover`
         : `free agent and a bench slot is open, but a second ${incoming.position} is not depth and he lifts the lineup just +${gain} ROS (needs ${cfg.freeAddMarginPts})`);
@@ -1108,6 +1144,8 @@ export function planOne(
     const why = bigEnough && startsOk ? `+${gain} ROS to the lineup${starts ? " (he starts)" : ""}` : `bench upgrade +${benchGain} ROS (${(benchGain / weeks).toFixed(1)}/week)`;
     return move("waiver-claim", true, false, `worth a priority burn: ${why} — ${how}`);
   }
+  // Beyond the depth cap after the move: no claim, and nothing to wait for.
+  if (newcomerSurplus) return skip(`${surplusWhy} (${describe(best)})`);
   // Not worth going last: wait for him to clear, then free-add for nothing.
   const benchTodayClaim = benchable && (drop !== null || path === "ir-stash") && benchGain >= claimSwapBar && benchPerGame >= cfg.benchClaimMarginPerWeek;
   const unstableBench = benchTodayClaim && !seasonClaim;
@@ -1168,8 +1206,10 @@ export function planWaivers(
   // Lineup gain ranks first; two bench swaps with no lineup gain rank by how
   // much better the incoming player is than the one he replaces.
   // A one-week rental ranks after every move the season justifies, within
-  // its kind, and among rentals by this week's gain.
-  return moves.sort((a, b) => rank[a.kind] - rank[b.kind] || Number(a.rental) - Number(b.rental) || b.score - a.score || b.benchGainPts - a.benchGainPts);
+  // its kind, and among rentals by this week's gain. A newcomer in doubt on
+  // the reporting ranks after a clear one of the same kind and rental flag
+  // (the one zero-cost seat goes to the clear man first).
+  return moves.sort((a, b) => rank[a.kind] - rank[b.kind] || Number(a.rental) - Number(b.rental) || Number(a.healthDoubt !== undefined) - Number(b.healthDoubt !== undefined) || b.score - a.score || b.benchGainPts - a.benchGainPts);
 }
 
 // The single most decisive move for this cycle. Because a successful claim sends
