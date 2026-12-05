@@ -40,6 +40,8 @@ import { loadWeekFacts } from "../analysis/week-projections.ts";
 import { weekLineupGain, weekLockOf, stashCandidates, LONG_ABSENCE } from "../analysis/waivers.ts";
 import { irEligible, staleReserve } from "../sleeper/rules.ts";
 import { byeWeek } from "../data/byes.ts";
+import { healthHold, type Health } from "../analysis/health.ts";
+import { loadHealthReads, readHealth, healthOf } from "../data/health-read.ts";
 import { logEvent } from "../log.ts";
 import { noteCancelRefused } from "../league/claim-lock.ts";
 import { pendingClaimPlayers, claimsToCancel, railsWithPendingDrops, heldReason, claimDropsOf, NO_PENDING, type HeldClaim } from "./pending-claims.ts";
@@ -236,7 +238,23 @@ switch (cmd) {
       // who is not playing now has lost his week from the one value (Harvey
       // for Coleman, 10-30), so the swap must hold on the season too. Never
       // a kicker or defense: his swap is the stream's.
+      // The health read (waivers.ts THE HEALTH READ): a newcomer with a
+      // designation, a missed practice or an injury in his last game is held
+      // like one not playing; a season-over or unread newcomer is refused.
+      // Never for the stream's cover swap, a kicker or defense cut, or a
+      // defense newcomer. The read is a CLI wait, so it reads him at once.
+      const healthBound = !isCovered(drop) && !SWAP_POSITIONS.has(drop.position) && target.position !== "DEF";
+      let health: Health | undefined;
+      if (healthBound) {
+        const cached = await loadHealthReads();
+        const ask = { playerId: target.playerId, name: target.name, team: target.team, position: target.position, status: (target.injuryStatus ?? "").trim() };
+        health = healthOf(cached.reads[target.playerId], target.injuryStatus, Date.now());
+        if (!health) health = healthOf((await readHealth([ask]))[target.playerId], target.injuryStatus, Date.now());
+      }
+      const hold = healthBound ? healthHold({ injuryStatus: target.injuryStatus, health }) : null;
+      console.log(`health: ${!healthBound ? "not bound (a stream cover swap, a kicker or defense cut, or a defense newcomer)" : hold ? `${hold.kind}: ${hold.why}` : `clear (${health!.why})`}`);
       const unstableSide = notPlaying(target.injuryStatus) ? `${target.name} is ${target.injuryStatus} (the feed assumes his return)`
+        : hold?.kind === "doubt" ? `${target.name}'s health is in doubt (${hold.why}) and the feed has not sized it`
         : !SWAP_POSITIONS.has(drop.position) && notPlaying(drop.injuryStatus) && !LONG_ABSENCE.has((drop.injuryStatus ?? "").toUpperCase()) ? `${drop.name} is ${drop.injuryStatus} (his feed has lost the week)` : null;
       const stableFails = unstableSide !== null && (seasonWk < 1 || drop.seasonPoints <= 0);
       if (unstableSide) console.log(`stable check: ${unstableSide}; season ${Math.round(target.seasonPoints)} vs ${Math.round(drop.seasonPoints)} = ${seasonWk >= 0 ? "+" : ""}${seasonWk}/wk over the season`);
@@ -266,6 +284,7 @@ switch (cmd) {
       }
       if (gainWk < 1 && !cover && !OVERRIDE) { console.error("under 1.0 points per week: not a swap worth a drop. --override to insist."); process.exit(2); }
       if (day.refusal && !OVERRIDE) { console.error(day.refusal); process.exit(2); }
+      if (hold && hold.kind !== "doubt" && !OVERRIDE) { console.error(hold.kind === "over" ? `the reporting has ${target.name}'s season over (${hold.why}): no cut for him. --override to insist.` : `${target.name}'s health could not be read: no cut for a newcomer nobody has read. Run it again, or --override to insist.`); process.exit(2); }
       if (stableFails && !OVERRIDE) { console.error(`${unstableSide}, and the swap is under 1.0 points per week on the season projection: a cut is for the season; the Tuesday re-rate carries the injury's real length. --override to insist.`); process.exit(2); }
       // An add only: a claim's drop lands at the clear, after the week for the weekly run, and the engine never holds one.
       // No numbers, no decision: with the leg unread the week's cost of cutting a man who plays is unknown.

@@ -13,6 +13,7 @@ import { loadRestOfSeason } from "../analysis/ros-projections.ts";
 import { evaluateTradeTwoSided } from "../analysis/trade-fair.ts";
 import { planWaivers, planOne } from "../analysis/waivers.ts";
 import { priorValues, type PriorValues } from "../analysis/value-history.ts";
+import { loadHealthReads, healthOf } from "../data/health-read.ts";
 import {
   classifyStarter,
   sideOutlook,
@@ -978,6 +979,11 @@ async function buildIntent(week: number): Promise<IntentView> {
   try { prior = priorValues(); } catch (err) { console.error("[value-history]", err instanceof Error ? err.message : String(err)); }
   const priorOf = (id: string): number | undefined => prior?.points.get(id);
 
+  // THE HEALTH READ (waivers.ts), cached reads only: the dashboard calls no
+  // agent. A newcomer with no fresh read shows as the wait the engine has.
+  const healthReads = (await loadHealthReads()).reads;
+  const healthNow = Date.now();
+
   // Candidate pool: the best unrostered players by rest-of-season projection.
   // Capped because planWaivers evaluates every drop path for every candidate, and
   // nobody is claiming the 60th best free agent.
@@ -986,19 +992,23 @@ async function buildIntent(week: number): Promise<IntentView> {
     .filter((p) => !rostered.has(p.playerId) && FANTASY_POS.has(p.position))
     .sort((a, b) => b.points - a.points)
     .slice(0, CANDIDATE_DEPTH)
-    .map((p) => ({
-      name: p.name,
-      position: p.position,
-      points: p.points,
-      seasonPoints: seasonPts.get(p.playerId) ?? 0,
-      injuryStatus: players[p.playerId]?.injury_status ?? p.injuryStatus ?? undefined,
-      returnsBeforePlayoffs: p.returnsBeforePlayoffs,
-      bye: byeWeek(p.team) ?? undefined,
-      onWaivers: onWaiversIds.has(p.playerId),
-      team: p.team,
-      playerId: p.playerId,
-      priorPoints: priorOf(p.playerId),
-    }));
+    .map((p) => {
+      const injuryStatus = players[p.playerId]?.injury_status ?? p.injuryStatus ?? undefined;
+      return {
+        name: p.name,
+        position: p.position,
+        points: p.points,
+        seasonPoints: seasonPts.get(p.playerId) ?? 0,
+        injuryStatus,
+        health: healthOf(healthReads[p.playerId], injuryStatus, healthNow),
+        returnsBeforePlayoffs: p.returnsBeforePlayoffs,
+        bye: byeWeek(p.team) ?? undefined,
+        onWaivers: onWaiversIds.has(p.playerId),
+        team: p.team,
+        playerId: p.playerId,
+        priorPoints: priorOf(p.playerId),
+      };
+    });
 
   const capacity = (league.roster_positions as string[]).filter((s) => s !== "IR" && s !== "TAXI").length;
   const reserveCount = ourView.reserve.length;
@@ -1006,6 +1016,7 @@ async function buildIntent(week: number): Promise<IntentView> {
   const state = {
     roster: ourTradeRoster.map((p) => ({ ...p, priorPoints: priorOf(p.playerId) })),
     prior: prior ? { day: prior.day, weeksLeft: prior.weeksLeft } : null,
+    healthRead: true,
     openBenchSlots: Math.max(0, capacity - activeCount),
     openIrSlots: Math.max(0, (settings.reserve_slots ?? 0) - reserveCount),
     startingSlots: startingSlots(league.roster_positions as string[]),

@@ -42,6 +42,8 @@ import {
 } from "../analysis/waivers.ts";
 import type { RailPlayer } from "../analysis/rails.ts";
 import { byeWeek } from "../data/byes.ts";
+import { healthHold } from "../analysis/health.ts";
+import { loadHealthReads, readHealth, healthOf, type HealthAsk, type HealthRead } from "../data/health-read.ts";
 import { assertWritesAllowed, freezeState, failureExitCode } from "../killswitch.ts";
 import { logEvent } from "../log.ts";
 import { sendAlert } from "../alert.ts";
@@ -273,6 +275,31 @@ async function main(): Promise<void> {
     locked: isLocked(p.playerId, p.team),
     bye: byeWeek(p.team) ?? undefined, // so a candidate on a crowded bye is debited
   }));
+  // THE HEALTH READ (waivers.ts, review of 2026-12-05): what the reporting
+  // says about each newcomer, from the cache (6 h). A newcomer with no read
+  // is unknown, and a move that costs a man for him waits for one below.
+  const healthFile = await loadHealthReads();
+  const unrosteredById = new Map(unrostered.map((p) => [p.playerId, p]));
+  const statusOf = (id: string): string => (unrosteredById.get(id)?.injuryStatus ?? "").trim();
+  const healthFor = (id: string) => healthOf(healthFile.reads[id], unrosteredById.get(id)?.injuryStatus, Date.now());
+  const askFor = (id: string): HealthAsk => {
+    const p = unrosteredById.get(id)!;
+    return { playerId: id, name: p.name, team: p.team ?? "FA", position: p.position, status: statusOf(id) };
+  };
+  for (const p of available) if (p.playerId) p.health = healthFor(p.playerId);
+  // One deadline for every health read of the run (the main round and the
+  // stream's): 6 minutes from the first read's start, inside the 10-minute
+  // job limit (spawn-job.ts). Each call gets the smaller of 4 minutes and
+  // what is left; under 30 seconds left, no call: the man stays unread and
+  // his move waits.
+  const READ_BUDGET_MS = 6 * 60_000, READ_CALL_MS = 4 * 60_000, READ_MIN_MS = 30_000;
+  let readDeadline: number | null = null;
+  const readWithin = async (asks: HealthAsk[]): Promise<Record<string, HealthRead> | null> => {
+    readDeadline ??= Date.now() + READ_BUDGET_MS;
+    const left = readDeadline - Date.now();
+    if (left < READ_MIN_MS) return null;
+    return readHealth(asks, { timeoutMs: Math.min(READ_CALL_MS, left) });
+  };
 
   // Roster capacity, from membership/reserve counts (not the stale starters array).
   const benchCap = league.roster_positions.filter((s) => s === "BN").length;
@@ -354,6 +381,7 @@ async function main(): Promise<void> {
     ),
     canFill,
     prior: prior ? { day: prior.day, weeksLeft: prior.weeksLeft } : null,
+    healthRead: true,
   };
 
   // Look ahead for a crowded STARTER bye we still have time to relieve (the
@@ -364,6 +392,23 @@ async function main(): Promise<void> {
   const irOpps = irOpportunities(roster, openIrSlots, irEligible, currentStarters);
 
   let moves = planWaivers(available, rosterState, waiverCfg, crowdedByes);
+  // One round: read the newcomers whose move waits only for a read (at most
+  // three, in plan order), then plan again. Shadow runs read too: the read
+  // is cached, so the live run and the 30-minute confirm reuse it. A man
+  // still unread stays a wait.
+  const toRead = moves.filter((m) => m.needsHealth).slice(0, 3);
+  const readIds = toRead.map((m) => available.find((p) => p.name === m.add)?.playerId).filter((id): id is string => !!id && unrosteredById.has(id));
+  if (readIds.length) {
+    const fresh = await readWithin(readIds.map(askFor));
+    Object.assign(healthFile.reads, fresh ?? {});
+    for (const id of readIds) {
+      const h = healthFor(id);
+      const man = available.find((p) => p.playerId === id)!;
+      man.health = h;
+      console.log(`  health read: ${man.name}: ${h ? `${h.state} (${h.why})` : fresh === null ? "unread (no time left in this run)" : "unread"}`);
+    }
+    moves = planWaivers(available, rosterState, waiverCfg, crowdedByes);
+  }
   let claim = bestClaim(moves);
   let freeAdds = moves.filter((m) => m.kind === "free-add");
   const froze = freezeState();
@@ -421,6 +466,25 @@ async function main(): Promise<void> {
   // the slot is not kept, so he is the streamer's spare in the need week
   // and never protected from the scarce-position cut.
   const kept = keptStarters(currentStarters, roster, canFill);
+  // A stream that CUTS a skill man for a kicker is a cut for a newcomer: his
+  // health is read like any other (waivers.ts THE HEALTH READ). Returns why
+  // the filler is held, or null. Reads at most two men per run.
+  let streamReads = 0;
+  const streamHealthHold = async (d: StreamDecision): Promise<string | null> => {
+    const cutMan = roster.find((p) => p.name === d.drop);
+    const filler = [...unrosteredById.values()].find((p) => p.name === d.add);
+    if (!cutMan || SWAP_POSITIONS.has(cutMan.position) || !filler || filler.position === "DEF") return null;
+    let h = healthFor(filler.playerId);
+    if (!h && streamReads < 2) {
+      streamReads++;
+      const fresh = await readWithin([askFor(filler.playerId)]);
+      Object.assign(healthFile.reads, fresh ?? {});
+      h = healthFor(filler.playerId);
+      console.log(`  health read: ${filler.name}: ${h ? `${h.state} (${h.why})` : fresh === null ? "unread (no time left in this run)" : "unread"}`);
+    }
+    const hold = healthHold({ injuryStatus: filler.injuryStatus, health: h });
+    return hold ? `${filler.name}: ${hold.kind === "over" ? `the reporting has his season over (${hold.why})` : hold.why}` : null;
+  };
   for (const need of needs) {
     const table = byPlayerId(await loadWeekProjections(season, need.week, league.scoring_settings).catch(() => []));
     const pool: StreamPoolPlayer[] = streamBase
@@ -445,12 +509,28 @@ async function main(): Promise<void> {
     // claim over it (streaming.ts planStream claimTaken). The claim is read
     // from the plan, not from whether this run files claims: an adds-only
     // run reports the wait the claim run will see.
-    const d = planStream({
-      need, week, openBenchSlots: rosterState.openBenchSlots, pool, roster,
-      mayLeave: (n) => canDrop(n, roster, leaveRails).allowed,
-      forcedDrop: () => chooseLegalForcedDrops(view, roster, 1, streamCfg, rails, [...need.coveringFor, ...kept])[0]?.name ?? null,
-      currentStarters, kept, priorityFree, claimTaken: !!claim,
-    });
+    // A cut for a filler whose health is in doubt or unread is a wait: the
+    // filler leaves the pool and the same need is planned again (three tries).
+    const out = new Set<string>();
+    let d!: StreamDecision;
+    let held = false;
+    for (let tries = 0; tries < 3; tries++) {
+      d = planStream({
+        need, week, openBenchSlots: rosterState.openBenchSlots, pool: pool.filter((p) => !out.has(p.playerId)), roster,
+        mayLeave: (n) => canDrop(n, roster, leaveRails).allowed,
+        forcedDrop: () => chooseLegalForcedDrops(view, roster, 1, streamCfg, rails, [...need.coveringFor, ...kept])[0]?.name ?? null,
+        currentStarters, kept, priorityFree, claimTaken: !!claim,
+      });
+      held = false;
+      if (d.how !== "cut" || !d.add) break;
+      const why = await streamHealthHold(d);
+      if (!why) break;
+      held = true;
+      streamNotes.push({ need, how: "wait", add: null, drop: null, onWaivers: false, points: 0, reason: `wait for his health to settle: no cut of ${d.drop} for ${why}` });
+      const filler = pool.find((p) => p.name === d.add);
+      if (filler) out.add(filler.playerId);
+    }
+    if (held) continue;
     if (!d.add || d.how === "wait" || d.how === "stuck") { streamNotes.push(d); continue; }
     // The reason travels with the pick: it names the ranking and, for a
     // cut, the season value given up (streaming.ts), for the review.

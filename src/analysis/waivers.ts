@@ -2,6 +2,7 @@ import { canDrop, DEFAULT_RAILS, type RailPlayer, type RailConfig } from "./rail
 import { solveLineup, type LineupPlayer } from "./lineup.ts";
 import { irEligible as ruleIrEligible, type Settings } from "../sleeper/rules.ts";
 import { LAST_WEEK, notPlaying } from "./value.ts";
+import { healthDoubt } from "./health.ts";
 import { byeAwareLineupTotal, depthInsurance, DEFAULT_FAIRNESS } from "./trade-fair.ts";
 import { chooseForcedDrops, keptStarters } from "./roster-fit.ts";
 import { SWAP_POSITIONS } from "./streaming.ts";
@@ -216,6 +217,12 @@ export interface RosterState {
    *  history and the day check is off (pure unit tests). `null`: history is
    *  kept but no earlier day is stored, so every move the check binds waits. */
   prior?: { day: string; weeksLeft: number } | null;
+  /** The caller reads a newcomer's health before a cut (data/health-read.ts)
+   *  and re-plans with `health` set. `true`: a move that costs a man for a
+   *  newcomer with no `health` waits and asks for a read (needsHealth).
+   *  Absent: nothing waits for a read; a designation on the newcomer still
+   *  holds the move (pure unit tests, callers with no reads). */
+  healthRead?: boolean;
 }
 
 /** This week's locks on our own roster, by name. `slots` is the lineup on
@@ -264,6 +271,9 @@ export interface WaiverMove {
   benchGainPts: number; // incoming minus the same-position bench body he replaces; the tie-break among equal lineup gains
   startsForUs: boolean; // would the add crack our optimal ROS starting lineup
   priorityWorthy: boolean; // clears the bar to burn a queue position
+  /** A wait that exists only because the newcomer's health has not been read
+   *  (RosterState.healthRead): the runner reads him and plans again. */
+  needsHealth?: boolean;
   // Bye tie-break: + if this add plays through an upcoming crowded starter bye,
   // - if it is itself on that bye. NEVER enters an accept gate; it only ranks
   // moves that already passed the lineup-delta gates (mirrors trade-fair.ts).
@@ -818,7 +828,30 @@ export function planOne(
   // 60 cut Dowdle as "starts for us +60"). Every status in the set, a
   // game-day Out included: the check holds for the week of the tag only,
   // and a cut in doubt is no cut.
-  const held = notPlaying(incoming.injuryStatus);
+  const droppedPlayer = drop ? state.roster.find((p) => p.name === drop) ?? null : null;
+  const needsDrop = drop !== null;
+  // THE HEALTH READ (review of 2026-12-05). On Thu 12-03 at 10:40 the bot
+  // free-added Chimere Dike (WR, ROS 56.9, 89.4 on the season) and dropped
+  // Jordyn Tyson (healthy, ROS 51.6, 111 on the season) as "bench upgrade
+  // +5.3 ROS (1.1/week)". Dike had hurt his shoulder in his last game, missed
+  // practice that day, and on 12-04 the team said he needs surgery and is
+  // done for the season. The feed read 56.9 on both days, so the day check
+  // passed, and his status was empty, so the stable check above never
+  // applied: the only health test on a newcomer was the NOT_PLAYING flag.
+  // Before a move costs a skill man his seat, the newcomer's health is read
+  // from more than that flag. A newcomer with any designation (Questionable
+  // included), a missed or limited practice this week, or an injury in his
+  // last game is in doubt (health.ts healthDoubt), and a doubted newcomer is
+  // held like a not-playing one: every season bar that binds him binds the
+  // doubted man. A newcomer the reporting has put out for the season is no
+  // add at all. A newcomer whose health has not been read, for a caller that
+  // reads it (RosterState.healthRead), is unknown: the move waits and the
+  // runner reads him (needsHealth), then plans again. A seat that costs
+  // nobody (an open slot, a stash whose only return cut is the newcomer, a
+  // spare kicker or defense) is not bound, nor is a defense newcomer.
+  const costsMan = (needsDrop && !best.spare && !(droppedPlayer && SWAP_POSITIONS.has(droppedPlayer.position))) || laterCost.length > 0;
+  const doubt = costsMan ? healthDoubt(incoming) : null;
+  const held = notPlaying(incoming.injuryStatus) || doubt !== null;
   // THE SAME CHECK ON THE CUT (review of 2026-10-31). The man a swap drops
   // loses his week from the one value the day he is ruled Out, and his
   // backup gains it: RJ Harvey (RB37, 144 on the season) went 94 -> 82 -> 74
@@ -840,8 +873,10 @@ export function planOne(
   const heldCut = !!againstPlayer && !SWAP_POSITIONS.has(againstPlayer.position) && gameDayOut(againstPlayer);
   const heldCutLineup = heldCut && (against === drop || laterCost.includes(against!));
   const unstable = held || heldCut;
-  const unstableWhy = held
+  const unstableWhy = notPlaying(incoming.injuryStatus)
     ? `he is not playing now (${incoming.injuryStatus}) and the feed assumes his return`
+    : doubt !== null
+    ? `his health is in doubt (${doubt}) and the feed has not sized it`
     : `${against} is not playing now (${againstPlayer?.injuryStatus}) and his feed has lost the week`;
   const cutSeasonBar = cfg.benchSwapMarginPerWeek * LAST_WEEK;
   const cutSeasonClaimBar = cfg.benchClaimMarginPerWeek * LAST_WEEK;
@@ -872,10 +907,7 @@ export function planOne(
   // 136 ROS, 170 against 172 season, a healthy newcomer) stands once its
   // margin holds on two days' values. `state.prior === undefined` turns the
   // check off for callers that keep no history.
-  const droppedPlayer = drop ? state.roster.find((p) => p.name === drop) ?? null : null;
-  const needsDrop = drop !== null;
-  const dayBound = state.prior !== undefined
-    && ((needsDrop && !best.spare && !(droppedPlayer && SWAP_POSITIONS.has(droppedPlayer.position))) || laterCost.length > 0);
+  const dayBound = state.prior !== undefined && costsMan;
   // The earlier lineup gain is a rest-of-season total over the earlier day's
   // weeks left; the bar is for today's. Across a week rollover it is scaled
   // to today's horizon.
@@ -969,7 +1001,7 @@ export function planOne(
   // small the one-value gap the newcomer clears him by (the 2026-10-08
   // review: a 140-point receiver with an 18-point week would have cut Josh
   // Downs, 136 and starting, as a "rental").
-  const rentalOk = weekGain >= cfg.weekRentalMinPts && seatFree && gain >= 0 && !best.upgradeOnly;
+  const rentalOk = weekGain >= cfg.weekRentalMinPts && seatFree && gain >= 0 && !best.upgradeOnly && doubt === null;
   // THE WEEK WAIT (review of 2026-10-09). A free add the season justifies
   // that LOWERS this week's lineup by cutting a man who plays for us this
   // week waits for the week: Romeo Doubs, rented into DeVonta Smith's IR
@@ -989,15 +1021,27 @@ export function planOne(
   const playsThisWeek = !!droppedPlayer && (state.weekPoints?.get(droppedPlayer.name) ?? 0) > 0;
   const waitsForWeek = needsDrop && weekGain < 0 && playsThisWeek;
   const move = (kind: MoveKind, priorityWorthy: boolean, rental: boolean, reason: string): WaiverMove => {
-    const k: MoveKind = kind === "free-add" && waitsForWeek ? "wait" : kind;
-    const why = k === kind ? reason : `wait for ${drop}'s week: ${how} lowers this week's lineup by ${-weekGain} while he plays for us, and costs the week nothing once it is over — then ${reason}`;
+    const weekWait = kind === "free-add" && waitsForWeek;
+    // A move that would go, for a man we cut, on a newcomer nobody has read:
+    // it waits for the read. Not when the week already holds it.
+    const needsHealth = !weekWait && (kind === "free-add" || kind === "waiver-claim")
+      && state.healthRead === true && costsMan && incoming.position !== "DEF" && incoming.health === undefined;
+    const k: MoveKind = weekWait || needsHealth ? "wait" : kind;
+    const why = weekWait ? `wait for ${drop}'s week: ${how} lowers this week's lineup by ${-weekGain} while he plays for us, and costs the week nothing once it is over — then ${reason}`
+      : needsHealth ? `wait for a health read: no cut for a newcomer whose health has not been read — then ${reason}`
+      : reason;
     return { ...base, kind: k, drop, dropPath: path, irStash, rental, weekGainPts: weekGain, gainPts: gain, benchGainPts: benchGain, startsForUs: starts, priorityWorthy: k === kind && priorityWorthy, byeCredit, depthPts,
+      ...(needsHealth ? { needsHealth: true } : {}),
       score: rental ? weekGain : costless ? depthPts : Math.round((gain + byeCredit) * 10) / 10, reason: why + byeNote };
   };
 
   // A move that would LOWER our starting lineup is never made, whatever the raw
   // point gap suggests. This is the guard against dropping a needed player (our
   // only kicker, say) to roster a higher-scoring but redundant position.
+  // The reporting has his season over: no cut for him, whatever the feed reads.
+  if (costsMan && incoming.health?.state === "over") {
+    return skip(`the reporting has ${incoming.name}'s season over (${incoming.health.why}): no cut for him`);
+  }
   if (needsDrop && gain < 0) {
     return skip(`no add improves the lineup without weakening it (best option ${describe(best)} nets ${gain} ROS)`);
   }
@@ -1018,7 +1062,12 @@ export function planOne(
       if (rentalOk) return move(kind, false, true, `${label} — ${how}; one-week rental, +${weekGain} this week`);
       // A newcomer not playing now is no add (skip); a cut not playing now
       // is the week's number, and the free add waits for the re-rate (wait).
-      const unstableMove = (why: string): WaiverMove => heldCut && !held
+      // A newcomer in doubt on the reporting (not on his status) waits too:
+      // the reporting moves in days, the cut is for the season.
+      const doubtOnly = doubt !== null && !notPlaying(incoming.injuryStatus);
+      const unstableMove = (why: string): WaiverMove => doubtOnly
+        ? move("wait", false, false, `wait for his health to settle: ${why}: no cut on a number that can swing`)
+        : heldCut && !held
         ? move("wait", false, false, `wait for the Tuesday re-rate: ${why}: no cut on a number that can swing`)
         : skip(`free agent, and ${why}: no cut on a number that can swing`);
       if (!seasonLineup && gain >= cfg.freeAddMarginPts) {
@@ -1077,7 +1126,8 @@ export function planOne(
     : !bigEnough
     ? `only +${gain} ROS to the lineup, under the ${cfg.claimMarginPts}pt claim bar`
     : "would not start for us";
-  const then = dayHeld && !(unstableBench || (gain >= cfg.claimMarginPts && !seasonLineupClaim)) ? "wait for a second day's value, then free-add if he clears"
+  const then = doubt !== null && !notPlaying(incoming.injuryStatus) && (unstableBench || (gain >= cfg.claimMarginPts && !seasonLineupClaim)) ? "wait for his health to settle, then free-add at no priority cost if he clears"
+    : dayHeld && !(unstableBench || (gain >= cfg.claimMarginPts && !seasonLineupClaim)) ? "wait for a second day's value, then free-add if he clears"
     : heldCut && !held && (unstableBench || (gain >= cfg.claimMarginPts && !stableLineupClaim))
     ? "wait for the Tuesday re-rate, then for him to clear"
     : "wait for him to clear and free-add at no priority cost";

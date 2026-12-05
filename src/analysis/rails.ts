@@ -10,6 +10,8 @@
 // means it is fully testable offline with no live writes. That is deliberate:
 // the untestable part of the system should be as small as possible.
 
+import type { Health } from "./health.ts";
+
 export interface RailPlayer {
   name: string;
   position: string;
@@ -68,6 +70,10 @@ export interface RailPlayer {
   /** A week of his projection is not a projection (value.ts suspect), so
    *  `points` is a floor and not his value: never cut, never traded away. */
   suspect?: string;
+  /** What the reporting says about his health this week (health.ts; data/
+   *  health-read.ts healthOf). Absent = not read: unknown, not clear. Read
+   *  for a newcomer only; a move that costs a man waits for it. */
+  health?: Health;
   // Bye week, when known. Optional because the rails themselves do not care, but
   // trade and waiver scoring do: four of our starters share the week 8 bye, which
   // costs about 10.7 points in that week and is the worst single-week hole in the
