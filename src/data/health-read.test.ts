@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { validateHealthReads, healthOf, HEALTH_TTL_MS, type HealthRead } from "./health-read.ts";
+import { validateHealthReads, healthOf, lastGameDay, lastGameSchedule, HEALTH_TTL_MS, type HealthRead } from "./health-read.ts";
+import type { ScheduleGame } from "../sleeper/graphql.ts";
 
 const NOW_ISO = "2026-12-03T15:00:00.000Z";
 const NOW = Date.parse(NOW_ISO);
-const wanted = new Map([["Chimere Dike", { playerId: "12540", status: "" }]]);
+const wanted = new Map([["Chimere Dike", { playerId: "12540", status: "", lastGameDate: "2026-11-29" }]]);
 const entry = (over: Record<string, unknown> = {}) => ({
   name: "Chimere Dike", designation: null, practice: "dnp", hurtLastGame: true, seasonOver: false, confirmedBy: "none", confidence: "medium",
   injury: "shoulder", summary: "Missed practice Thursday.", reportDate: "2026-12-03", sources: ["https://example.com/a"], ...over,
@@ -11,6 +12,19 @@ const entry = (over: Record<string, unknown> = {}) => ({
 const ok = (over: Record<string, unknown> = {}) => validateHealthReads({ players: [entry(over)] }, wanted, NOW_ISO)["12540"];
 
 describe("validateHealthReads", () => {
+  test("practiceDate: a valid day is kept; missing or malformed becomes null and the entry stays", () => {
+    expect(ok({ practiceDate: "2026-12-03" })!.practiceDate).toBe("2026-12-03");
+    expect(ok({})!.practiceDate).toBeNull();
+    expect(ok({ practiceDate: null })!.practiceDate).toBeNull();
+    expect(ok({ practiceDate: "2026-12-3" })!.practiceDate).toBeNull();
+    expect(ok({ practiceDate: "2026-13-45" })!.practiceDate).toBeNull();
+    expect(ok({ practiceDate: 5 })!.practiceDate).toBeNull();
+  });
+  test("lastGameDate is stamped from the code-supplied value; one in the model's JSON is ignored", () => {
+    expect(ok({ lastGameDate: "2026-01-01" })!.lastGameDate).toBe("2026-11-29");
+    const none = new Map([["Chimere Dike", { playerId: "12540", status: "", lastGameDate: null }]]);
+    expect(validateHealthReads({ players: [entry({ lastGameDate: "2026-11-29" })] }, none, NOW_ISO)["12540"]!.lastGameDate).toBeNull();
+  });
   test("a complete entry is kept, with the Sleeper status and read time stamped by code", () => {
     const r = ok()!;
     expect(r.playerId).toBe("12540"); expect(r.sleeperStatus).toBe(""); expect(r.readAt).toBe(NOW_ISO); expect(r.practice).toBe("dnp");
@@ -105,5 +119,94 @@ describe("healthOf", () => {
   });
   test("a designation wins over a clean practice week", () => {
     expect(healthOf(read({ designation: "Questionable", practice: "full" }), null, NOW)?.state).toBe("doubt");
+  });
+});
+
+describe("healthOf: a sized knock from his last game", () => {
+  // The live stored read of Zach Charbonnet, 2026-12-06, plus what code and the model now supply.
+  const CH_NOW_ISO = "2026-12-06T14:17:00.000Z";
+  const CH_NOW = Date.parse(CH_NOW_ISO);
+  const stored: HealthRead = {
+    playerId: "9753", name: "Zach Charbonnet", sleeperStatus: "", designation: null, practice: "full", hurtLastGame: true, seasonOver: false,
+    confirmedBy: "report", confidence: "high", injury: "shoulder (minor, Week 12)",
+    summary: "Charbonnet briefly left the Nov 30, 2026 loss to the 49ers with a shoulder injury but returned and finished with 70 total yards. He was a full participant in Thursday's (Dec 3, 2026) practice ahead of Seattle's Week 13 Monday night game vs. Dallas, carrying no injury designation.",
+    sources: ["https://www.rotoballer.com/?p=2011792", "https://www.thefantasyfootballers.com/news/650610/zach-charbonnet-garners-70-total-yards-in-loss/"],
+    reportDate: "2026-12-03", readAt: "2026-12-06T14:10:20.209Z",
+  };
+  const sized = (over: Partial<HealthRead> = {}): HealthRead => ({ ...stored, lastGameDate: "2026-11-29", practiceDate: "2026-12-03", ...over });
+  const OLD_WHY = "hurt in his last game: shoulder (minor, Week 12) (2026-12-03)";
+
+  test("full practice dated after the game, no designation: clear, and the why says so", () => {
+    expect(healthOf(sized(), null, CH_NOW)).toEqual({
+      state: "clear", why: "hurt in his last game (2026-11-29), full practice 2026-12-03, no designation: shoulder (minor, Week 12) (2026-12-03)",
+    });
+  });
+  test("the read exactly as stored live (no lastGameDate, no practiceDate): doubt, old why", () => {
+    expect(healthOf(stored, null, CH_NOW)).toEqual({ state: "doubt", why: OLD_WHY });
+    expect(healthOf(sized({ lastGameDate: null }), null, CH_NOW)).toEqual({ state: "doubt", why: OLD_WHY });
+    expect(healthOf(sized({ lastGameDate: "last Monday" }), null, CH_NOW)?.state).toBe("doubt");
+  });
+  test("practice limited, dnp, unknown, none, or any designation: doubt", () => {
+    for (const practice of ["limited", "dnp", "unknown", "none"] as const) expect(healthOf(sized({ practice }), null, CH_NOW)?.state).toBe("doubt");
+    expect(healthOf(sized({ designation: "Questionable" }), null, CH_NOW)?.state).toBe("doubt");
+  });
+  test("practiceDate missing, null, malformed, on the game day, before it, or after the read's ET day: doubt", () => {
+    for (const practiceDate of [undefined, null, "2026-12-3", "soon", "2026-11-29", "2026-11-28", "2026-12-07"]) {
+      expect(healthOf(sized({ practiceDate }), null, CH_NOW)).toEqual({ state: "doubt", why: OLD_WHY });
+    }
+    expect(healthOf(sized({ practiceDate: "2026-12-06" }), null, CH_NOW)?.state).toBe("clear");
+  });
+  test("a post-game article with a practice taken from the week before the game: doubt", () => {
+    const r = sized({ reportDate: "2026-12-07", lastGameDate: "2026-12-06", practiceDate: "2026-12-04", confidence: "medium", readAt: "2026-12-07T15:00:00.000Z" });
+    expect(healthOf(r, null, Date.parse("2026-12-07T15:00:00Z"))?.state).toBe("doubt");
+  });
+  test("a read made during the game (Mon 22:30 ET, UTC 12-01): doubt", () => {
+    const base = sized({ reportDate: "2026-12-01", lastGameDate: "2026-11-30", readAt: "2026-12-01T03:30:00.000Z" });
+    const at = Date.parse("2026-12-01T03:30:00Z");
+    expect(healthOf({ ...base, practiceDate: "2026-12-01" }, null, at)?.state).toBe("doubt");
+    expect(healthOf({ ...base, practiceDate: "2026-11-30" }, null, at)?.state).toBe("doubt");
+  });
+  test("low confidence or confirmedBy none: doubt", () => {
+    expect(healthOf(sized({ confidence: "low" }), null, CH_NOW)?.state).toBe("doubt");
+    expect(healthOf(sized({ confirmedBy: "none" }), null, CH_NOW)?.state).toBe("doubt");
+  });
+  test("a sized knock on a report 4+ UTC days old is unknown, not clear", () => {
+    expect(healthOf(sized({ reportDate: "2026-12-02" }), null, CH_NOW)).toBeUndefined();
+  });
+  test("Dike: dnp, hurt, shoulder, game 2026-11-29: doubt, same why as before", () => {
+    const dike = read({ practice: "dnp", hurtLastGame: true, injury: "shoulder", confidence: "medium", lastGameDate: "2026-11-29", practiceDate: "2026-12-03" });
+    expect(healthOf(dike, null, NOW)).toEqual({ state: "doubt", why: "did not practise, hurt in his last game: shoulder (2026-12-03)" });
+  });
+});
+
+describe("lastGameSchedule", () => {
+  test("outside the regular season: null, no fetch", async () => {
+    expect(await lastGameSchedule("2026", 13, "post")).toBeNull();
+    expect(await lastGameSchedule("2026", 1, "pre")).toBeNull();
+    expect(await lastGameSchedule("2026", 1, "")).toBeNull();
+  });
+});
+
+describe("lastGameDay", () => {
+  const g = (away: string, home: string, startTime: number): ScheduleGame => ({ gameId: `${away}${home}${startTime}`, away, home, startTime, status: "" });
+  const ET = (iso: string): number => Date.parse(iso);
+  const w12 = [g("SEA", "SF", ET("2026-11-30T20:15:00-05:00")), g("DAL", "NYG", ET("2026-11-29T13:00:00-05:00"))];
+  const w13 = [g("DAL", "SEA", ET("2026-12-07T20:15:00-05:00")), g("NYG", "PHI", ET("2026-12-06T13:00:00-05:00"))];
+  const w11 = [g("SEA", "LAR", ET("2026-11-22T16:05:00-05:00"))];
+  const now = Date.parse("2026-12-06T14:17:00Z");
+  test("a Monday-night kickoff (UTC 12-01) is the ET day 2026-11-30; the game not yet kicked off is ignored", () => {
+    expect(lastGameDay("SEA", [w13, w12, w11], now)).toBe("2026-11-30");
+  });
+  test("the newest kicked-off game wins, home or away", () => {
+    expect(lastGameDay("DAL", [w13, w12, w11], now)).toBe("2026-11-29");
+    expect(lastGameDay("SF", [w13, w12, w11], now)).toBe("2026-11-30");
+  });
+  test("a bye week is skipped: the older week's game is found", () => {
+    expect(lastGameDay("LAR", [w13, w12, w11], now)).toBe("2026-11-22");
+  });
+  test("unknown or free-agent team, or no games: null", () => {
+    expect(lastGameDay("FA", [w13, w12, w11], now)).toBeNull();
+    expect(lastGameDay("XXX", [w13, w12, w11], now)).toBeNull();
+    expect(lastGameDay("SEA", [], now)).toBeNull();
   });
 });
