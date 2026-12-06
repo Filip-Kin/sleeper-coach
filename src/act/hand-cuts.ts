@@ -26,7 +26,7 @@
 // week he plays for us and stays kept, as planStream waits; a newcomer who
 // does not play this week covers nothing; with no week table nobody fills a
 // slot and every starter is kept.
-import { cutOrder, notPlaying } from "../analysis/value.ts";
+import { cutOrder, notPlaying, LAST_WEEK } from "../analysis/value.ts";
 import { canDrop, DEFAULT_RAILS, type RailPlayer } from "../analysis/rails.ts";
 import { keptStarters } from "../analysis/roster-fit.ts";
 import { SWAP_POSITIONS } from "../analysis/streaming.ts";
@@ -107,5 +107,33 @@ export function secondDay(a: {
     line: `second day: on ${a.prior.day} ${a.target} ${Math.round((a.targetPrior / a.prior.weeksLeft) * 10) / 10}/wk for ${a.drop} ${Math.round((a.dropPrior / a.prior.weeksLeft) * 10) / 10}/wk = ${wk >= 0 ? "+" : ""}${wk}/wk`,
     refusal: wk >= bar || a.exempt ? null : stop("").refusal,
   };
+}
+// #endregion
+
+// #region What a hand drop man is worth to a swap (2026-12-06)
+/** The single read of the man a hand `--drop` removes, on the markSurplus'ed
+ *  rail (roster-move.ts `rail`). A healthy man beyond the depth cap is worth
+ *  zero to every cut (value.ts markSurplus: zero now, zero season, zero on the
+ *  earlier day), and zero is a KNOWN value for him, as in waivers.ts
+ *  `seasonGain`. Everybody else: the raw value table, unchanged, and a season
+ *  of 0 stays "unlisted = unknown". */
+export interface CutWorth { points: number; seasonPoints: number; seasonKnown: boolean; prior: number | undefined; surplus: boolean }
+export function cutWorth(a: { row: RailPlayer | undefined; value: number; seasonPoints: number; prior: number | undefined }): CutWorth {
+  if (a.row?.surplus === true) return { points: 0, seasonPoints: 0, seasonKnown: true, prior: 0, surplus: true };
+  return { points: a.value, seasonPoints: a.seasonPoints, seasonKnown: a.seasonPoints > 0, prior: a.prior, surplus: false };
+}
+
+const round1 = (n: number): number => Math.round(n * 10) / 10;
+/** The swap's gain per week on rest-of-season value (the add bar's number). */
+export function swapGain(a: { targetValue: number; weeksLeft: number; worth: CutWorth }): number {
+  return round1((a.targetValue - a.worth.points) / a.weeksLeft);
+}
+/** The swap's margins: today's gain, the season margin, and whether the stable
+ *  check fails (waivers.ts verdict): an unstable side needs the swap to hold on
+ *  the season by the same bar, and an unlisted drop (season 0, not surplus) is
+ *  unknown, so it fails. */
+export function swapMargins(a: { targetValue: number; targetSeason: number; weeksLeft: number; worth: CutWorth; unstable: boolean }): { gainWk: number; seasonWk: number; stableFails: boolean } {
+  const seasonWk = round1((a.targetSeason - a.worth.seasonPoints) / LAST_WEEK);
+  return { gainWk: swapGain(a), seasonWk, stableFails: a.unstable && (seasonWk < 1 || !a.worth.seasonKnown) };
 }
 // #endregion

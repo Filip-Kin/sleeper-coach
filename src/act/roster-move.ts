@@ -30,10 +30,10 @@ import { sleeper } from "../sleeper/client.ts";
 import { leagueRosters, weekSchedule } from "../sleeper/graphql.ts";
 import { forcedCutNotBefore, fmtZoned } from "./reserve-hold.ts";
 import { tokenGql, myRosterView, addFreeAgent, submitWaiverClaim, dropPlayers, updateReserve, currentStarters, cancelWaiverClaim } from "../league/api.ts";
-import { loadValues, liveStatusFromRosters, toRail, notPlaying, LAST_WEEK, markSurplus, surplusNewcomer, DEPTH_CAP, type PlayerValue } from "../analysis/value.ts";
+import { loadValues, liveStatusFromRosters, toRail, notPlaying, markSurplus, surplusNewcomer, DEPTH_CAP, type PlayerValue } from "../analysis/value.ts";
 import { DEFAULT_RAILS, canDrop } from "../analysis/rails.ts";
 import { SWAP_POSITIONS } from "../analysis/streaming.ts";
-import { handLegalCuts, secondDay } from "./hand-cuts.ts";
+import { handLegalCuts, secondDay, cutWorth, swapGain, swapMargins } from "./hand-cuts.ts";
 import { recordValues, priorValues, type PriorValues } from "../analysis/value-history.ts";
 import { bestLineup } from "../analysis/trade.ts";
 import { loadWeekFacts } from "../analysis/week-projections.ts";
@@ -192,7 +192,7 @@ function checkCut(leaving: PlayerValue, target?: PlayerValue): void {
     console.error(`override given: ${OVERRIDE}`);
   } else if (rank > 0) {
     const cheapest = order[0]!;
-    console.error(`\n${leaving.name} is cut #${rank + 1}; the cheapest legal cut is ${cheapest.name} (${Math.round(cheapest.points)} ROS vs ${Math.round(leaving.value)}).`);
+    console.error(`\n${leaving.name} is cut #${rank + 1}; the cheapest legal cut is ${cheapest.name} (${Math.round(cheapest.points)} ROS vs ${Math.round(rail.find((p) => p.playerId === leaving.playerId)?.points ?? leaving.value)}).`);
     if (!OVERRIDE) { console.error("refusing without --override \"<reason>\""); process.exit(2); }
     console.error(`override given: ${OVERRIDE}`);
   } else {
@@ -227,13 +227,17 @@ switch (cmd) {
     }
     if (drop) {
       checkCut(drop, target);
-      const gainWk = Math.round(((target.value - drop.value) / target.weeksLeft) * 10) / 10;
-      console.log(`swap value: ${target.name} ${target.valueAvg}/wk for ${drop.name} ${drop.valueAvg}/wk = ${gainWk >= 0 ? "+" : ""}${gainWk}/wk`);
+      // What the drop man is worth to the swap: zero when the depth cap makes
+      // him surplus (hand-cuts.ts cutWorth), the raw table otherwise.
+      const dropWorth = cutWorth({ row: rail.find((p) => p.playerId === drop.playerId), value: drop.value, seasonPoints: drop.seasonPoints, prior: priorDay?.points.get(drop.playerId) });
+      const gainWk = swapGain({ targetValue: target.value, weeksLeft: target.weeksLeft, worth: dropWorth });
+      const dropWk = dropWorth.surplus ? `${Math.round((dropWorth.points / target.weeksLeft) * 10) / 10}/wk (surplus: beyond the depth cap of ${DEPTH_CAP[drop.position]} at ${drop.position}, worth zero)` : `${drop.valueAvg}/wk`;
+      console.log(`swap value: ${target.name} ${target.valueAvg}/wk for ${drop.name} ${dropWk} = ${gainWk >= 0 ? "+" : ""}${gainWk}/wk`);
       // The day check (waivers.ts THE DAY CHECK): the same margin on the most
       // recent earlier stored day's value. Never at a kicker or defense, never
       // the stream's cover swap.
       const day = secondDay({
-        target: target.name, drop: drop.name, targetPrior: priorDay?.points.get(target.playerId), dropPrior: priorDay?.points.get(drop.playerId),
+        target: target.name, drop: drop.name, targetPrior: priorDay?.points.get(target.playerId), dropPrior: dropWorth.prior,
         prior: priorDay ? { day: priorDay.day, weeksLeft: priorDay.weeksLeft } : null,
         exempt: isCovered(drop) || SWAP_POSITIONS.has(drop.position),
       });
@@ -241,7 +245,6 @@ switch (cmd) {
       // The stable check (waivers.ts verdict): a target who is not playing
       // now carries a rest-of-season feed built on an assumed return, so the
       // swap must hold on the full-season projection too, by the same bar.
-      const seasonWk = Math.round(((target.seasonPoints - drop.seasonPoints) / LAST_WEEK) * 10) / 10;
       // An unlisted drop (season 0) is unknown, not zero: the check fails (waivers.ts lineupDelta).
       // The same check on the cut (waivers.ts verdict, 2026-10-31): a drop
       // who is not playing now has lost his week from the one value (Harvey
@@ -265,8 +268,8 @@ switch (cmd) {
       const unstableSide = notPlaying(target.injuryStatus) ? `${target.name} is ${target.injuryStatus} (the feed assumes his return)`
         : hold?.kind === "doubt" ? `${target.name}'s health is in doubt (${hold.why}) and the feed has not sized it`
         : !SWAP_POSITIONS.has(drop.position) && notPlaying(drop.injuryStatus) && !LONG_ABSENCE.has((drop.injuryStatus ?? "").toUpperCase()) ? `${drop.name} is ${drop.injuryStatus} (his feed has lost the week)` : null;
-      const stableFails = unstableSide !== null && (seasonWk < 1 || drop.seasonPoints <= 0);
-      if (unstableSide) console.log(`stable check: ${unstableSide}; season ${Math.round(target.seasonPoints)} vs ${Math.round(drop.seasonPoints)} = ${seasonWk >= 0 ? "+" : ""}${seasonWk}/wk over the season`);
+      const { seasonWk, stableFails } = swapMargins({ targetValue: target.value, targetSeason: target.seasonPoints, weeksLeft: target.weeksLeft, worth: dropWorth, unstable: unstableSide !== null });
+      if (unstableSide) console.log(`stable check: ${unstableSide}; season ${Math.round(target.seasonPoints)} vs ${Math.round(dropWorth.seasonPoints)} = ${seasonWk >= 0 ? "+" : ""}${seasonWk}/wk over the season`);
       // The week wait (waivers.ts verdict): a swap that lowers this week's
       // lineup by cutting a man who plays for us this week waits for the week.
       const weekPoints = new Map<string, number>();
