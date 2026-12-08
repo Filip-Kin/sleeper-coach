@@ -107,6 +107,7 @@ function io(w: World): ReserveIo {
       return reserve;
     },
     cancelWaiverClaim: async () => { throw new Error("no claim in this replay"); },
+    stashRefusals: () => [],
     freezeState: () => ({ frozen: false, reason: "" }),
     logEvent: (_actor, type, summary) => { w.events.push({ at: w.clock, type, summary }); },
     sendAlert: async (title) => { w.alerts.push(title); },

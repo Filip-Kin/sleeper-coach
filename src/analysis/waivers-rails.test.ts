@@ -52,7 +52,7 @@ describe("R3: ir-stash eligibility and ranking", () => {
       { name: "Doubtful Stash", position: "WR", points: 150, injuryStatus: "Doubtful", returnsBeforePlayoffs: true },
       { name: "Out Guy", position: "RB", points: 100, injuryStatus: "Out" },
     ];
-    expect(irOpportunities(roster, 2, eligible).map((o) => o.name)).toEqual(["Out Guy"]);
+    expect(irOpportunities(roster, 2, eligible, [], null).map((o) => o.name)).toEqual(["Out Guy"]);
   });
 });
 

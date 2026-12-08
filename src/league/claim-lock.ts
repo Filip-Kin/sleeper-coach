@@ -37,6 +37,14 @@ function open(): Database {
     reason TEXT NOT NULL,
     at INTEGER NOT NULL
   )`);
+  db.run(`CREATE TABLE IF NOT EXISTS stash_refusals (
+    player_id TEXT NOT NULL,
+    season TEXT NOT NULL,
+    week INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (player_id, season, week)
+  )`);
   return db;
 }
 
@@ -98,6 +106,24 @@ export function cancelRefusals(now = Date.now()): CancelRefusal[] {
   return open().query<{ transaction_id: string; adds: string; until: number; reason: string; at: number }, [number]>("SELECT transaction_id, adds, until, reason, at FROM claim_cancel_refusals WHERE until > ? ORDER BY until").all(now)
     .map((r) => ({ transactionId: r.transaction_id, adds: JSON.parse(r.adds) as string[], until: r.until, reason: r.reason, at: r.at }));
 }
+
+// #region stash refusals
+/** Sleeper's answer to a move TO injured reserve that it will not take for
+ *  this man: "you must wait until this week's games are complete" with no
+ *  game in progress. His own game this week has kicked off, and the lock holds
+ *  until the NFL week rolls over (sleeper/rules.ts reserveLockedAtKickoff, the
+ *  rule this table backs up when the schedule rule is wrong or the schedule
+ *  could not be read). Jayden Daniels, Mon 2026-12-07 15:16 ET, week 13: the
+ *  write was refused, and the same write was accepted Tue 12-08 09:22, week 14.
+ *  The lock is the (season, week) it was noted in, so it ends with the week. */
+export function noteStashRefused(playerId: string, season: string, week: number, reason: string, at = Date.now()): void {
+  open().run("INSERT OR REPLACE INTO stash_refusals (player_id, season, week, reason, at) VALUES (?, ?, ?, ?, ?)", [playerId, season, week, reason, at]);
+}
+/** Every man refused in this season and week. */
+export function stashRefusals(season: string, week: number): string[] {
+  return open().query<{ player_id: string }, [string, number]>("SELECT player_id FROM stash_refusals WHERE season = ? AND week = ? ORDER BY at").all(season, week).map((r) => r.player_id);
+}
+// #endregion
 
 /** Tests delete the scratch database between cases; the open handle must go
  *  with it. Never called in production. */

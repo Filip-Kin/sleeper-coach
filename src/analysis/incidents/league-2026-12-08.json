@@ -1,0 +1,4078 @@
+{
+ "capturedAt": "2026-12-08T14:29:25.953Z",
+ "week": 14,
+ "ourRosterId": 3,
+ "rosterPositions": [
+  "QB",
+  "RB",
+  "RB",
+  "WR",
+  "WR",
+  "TE",
+  "FLEX",
+  "FLEX",
+  "K",
+  "DEF",
+  "BN",
+  "BN",
+  "BN",
+  "BN",
+  "BN",
+  "BN"
+ ],
+ "rosters": [
+  {
+   "rosterId": 1,
+   "players": [
+    "11560",
+    "12507",
+    "12512",
+    "6790",
+    "7588",
+    "12519",
+    "13279",
+    "4983",
+    "5859",
+    "7564",
+    "8144",
+    "9487",
+    "12506",
+    "9482",
+    "9484",
+    "3451",
+    "KC"
+   ],
+   "reserve": [
+    "5859"
+   ],
+   "starters": [
+    "11560",
+    "7588",
+    "6790",
+    "7564",
+    "8144",
+    "9484",
+    "13279",
+    "12519",
+    "3451",
+    "KC"
+   ]
+  },
+  {
+   "rosterId": 2,
+   "players": [
+    "6804",
+    "7523",
+    "13424",
+    "7594",
+    "8150",
+    "8155",
+    "9221",
+    "10229",
+    "12501",
+    "13346",
+    "3321",
+    "9997",
+    "4217",
+    "12185",
+    "1433",
+    "DEN",
+    "GB"
+   ],
+   "reserve": [
+    "13424"
+   ],
+   "starters": [
+    "6804",
+    "9221",
+    "8150",
+    "10229",
+    "12501",
+    "4217",
+    "13346",
+    "7594",
+    "1433",
+    "DEN"
+   ]
+  },
+  {
+   "rosterId": 3,
+   "players": [
+    "11566",
+    "4046",
+    "13345",
+    "4034",
+    "7543",
+    "8151",
+    "9224",
+    "11635",
+    "13296",
+    "2216",
+    "2449",
+    "7525",
+    "7569",
+    "10859",
+    "7839",
+    "PIT"
+   ],
+   "reserve": [
+    "11566"
+   ],
+   "starters": [
+    "4046",
+    "4034",
+    "13345",
+    "2216",
+    "7525",
+    "10859",
+    "8151",
+    "7569",
+    "7839",
+    "PIT"
+   ]
+  },
+  {
+   "rosterId": 4,
+   "players": [
+    "6770",
+    "11584",
+    "12491",
+    "12527",
+    "12534",
+    "4866",
+    "5850",
+    "11632",
+    "11783",
+    "13298",
+    "2133",
+    "5872",
+    "8167",
+    "9493",
+    "12517",
+    "8131",
+    "11786",
+    "TB"
+   ],
+   "reserve": [
+    "2133",
+    "9493"
+   ],
+   "starters": [
+    "6770",
+    "11584",
+    "12534",
+    "13298",
+    "8167",
+    "8131",
+    "11632",
+    "5850",
+    "11786",
+    "TB"
+   ]
+  },
+  {
+   "rosterId": 5,
+   "players": [
+    "4984",
+    "8183",
+    "11576",
+    "12490",
+    "13337",
+    "5892",
+    "5967",
+    "11646",
+    "12514",
+    "6786",
+    "7547",
+    "11604",
+    "1466",
+    "11533",
+    "CHI",
+    "MIN"
+   ],
+   "reserve": [
+    "11604",
+    "12490"
+   ],
+   "starters": [
+    "4984",
+    "5967",
+    "5892",
+    "7547",
+    "6786",
+    "1466",
+    "11646",
+    "12514",
+    "11533",
+    "MIN"
+   ]
+  },
+  {
+   "rosterId": 6,
+   "players": [
+    "1166",
+    "5854",
+    "9228",
+    "7611",
+    "8132",
+    "9509",
+    "12526",
+    "13285",
+    "4039",
+    "6794",
+    "8146",
+    "12518",
+    "7553",
+    "9480",
+    "11539",
+    "DET"
+   ],
+   "reserve": [],
+   "starters": [
+    "1166",
+    "7611",
+    "9509",
+    "13285",
+    "4039",
+    "7553",
+    "12526",
+    "6794",
+    "11539",
+    "DET"
+   ]
+  },
+  {
+   "rosterId": 7,
+   "players": [
+    "11564",
+    "9758",
+    "10219",
+    "12474",
+    "12481",
+    "12495",
+    "3198",
+    "8228",
+    "10218",
+    "10232",
+    "13294",
+    "8137",
+    "9488",
+    "10236",
+    "5844",
+    "1945",
+    "HOU",
+    "JAX"
+   ],
+   "reserve": [
+    "10232",
+    "11564"
+   ],
+   "starters": [
+    "9758",
+    "3198",
+    "8228",
+    "9488",
+    "10218",
+    "5844",
+    "12474",
+    "12495",
+    "1945",
+    "HOU"
+   ]
+  },
+  {
+   "rosterId": 8,
+   "players": [
+    "3163",
+    "421",
+    "4881",
+    "11586",
+    "4199",
+    "6813",
+    "8138",
+    "8408",
+    "11620",
+    "6801",
+    "8112",
+    "8148",
+    "5022",
+    "8130",
+    "11792",
+    "BUF",
+    "LAR"
+   ],
+   "reserve": [
+    "4881"
+   ],
+   "starters": [
+    "3163",
+    "8408",
+    "8138",
+    "8112",
+    "11620",
+    "0",
+    "11586",
+    "8148",
+    "11792",
+    "BUF"
+   ]
+  }
+ ],
+ "pendingClaims": {
+  "adds": [
+   "9753"
+  ],
+  "drops": [],
+  "slotsNeeded": 1,
+  "claims": [
+   {
+    "transactionId": "1436034403011657728",
+    "leg": 13,
+    "adds": [
+     "9753"
+    ],
+    "drops": [],
+    "seats": 1
+   }
+  ],
+  "tradeGives": []
+ },
+ "waiverPositions": {
+  "1": 8,
+  "2": 1,
+  "3": 6,
+  "4": 7,
+  "5": 3,
+  "6": 2,
+  "7": 5,
+  "8": 4
+ },
+ "players": {
+  "421": {
+   "playerId": "421",
+   "name": "Matthew Stafford",
+   "position": "QB",
+   "team": "LAR",
+   "value": 62,
+   "seasonPoints": 280.2,
+   "seasonRank": 17,
+   "injuryStatus": "Questionable",
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 14.6,
+    "15": 18.6,
+    "16": 14.1,
+    "17": 14.7
+   }
+  },
+  "1166": {
+   "playerId": "1166",
+   "name": "Kirk Cousins",
+   "position": "QB",
+   "team": "MIN",
+   "value": 76.4,
+   "seasonPoints": 39.2,
+   "seasonRank": 36,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 17.4,
+    "15": 20,
+    "16": 19.7,
+    "17": 19.2
+   }
+  },
+  "1373": {
+   "playerId": "1373",
+   "name": "Geno Smith",
+   "position": "QB",
+   "team": "NYJ",
+   "value": 67,
+   "seasonPoints": 222.5,
+   "seasonRank": 27,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 16.5,
+    "15": 19.3,
+    "16": 17.5,
+    "17": 13.8
+   }
+  },
+  "1433": {
+   "playerId": "1433",
+   "name": "Brandon McManus",
+   "position": "K",
+   "team": "LAR",
+   "value": 29.8,
+   "seasonPoints": 46.5,
+   "seasonRank": 1,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 7,
+    "15": 7.7,
+    "16": 7.6,
+    "17": 7.6
+   }
+  },
+  "1466": {
+   "playerId": "1466",
+   "name": "Travis Kelce",
+   "position": "TE",
+   "team": "KC",
+   "value": 51.9,
+   "seasonPoints": 171.4,
+   "seasonRank": 9,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 5,
+   "weekly": {
+    "14": 12.7,
+    "15": 13.3,
+    "16": 12.5,
+    "17": 13.5
+   }
+  },
+  "1945": {
+   "playerId": "1945",
+   "name": "Chris Boswell",
+   "position": "K",
+   "team": "PIT",
+   "value": 32,
+   "seasonPoints": 36.5,
+   "seasonRank": 26,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 9,
+   "weekly": {
+    "14": 7,
+    "15": 8.2,
+    "16": 8.4,
+    "17": 8.4
+   }
+  },
+  "2020": {
+   "playerId": "2020",
+   "name": "Cairo Santos",
+   "position": "K",
+   "team": "CHI",
+   "value": 30.2,
+   "seasonPoints": 39.5,
+   "seasonRank": 13,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 8.6,
+    "15": 7,
+    "16": 7.3,
+    "17": 7.3
+   }
+  },
+  "2133": {
+   "playerId": "2133",
+   "name": "Davante Adams",
+   "position": "WR",
+   "team": "LAR",
+   "value": 55.1,
+   "seasonPoints": 192.5,
+   "seasonRank": 30,
+   "injuryStatus": "IR",
+   "stash": true,
+   "bye": 11,
+   "weekly": {
+    "14": 0,
+    "15": 20,
+    "16": 16.9,
+    "17": 18.3
+   }
+  },
+  "2216": {
+   "playerId": "2216",
+   "name": "Mike Evans",
+   "position": "WR",
+   "team": "SF",
+   "value": 63.4,
+   "seasonPoints": 222.2,
+   "seasonRank": 20,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 15,
+    "15": 17.1,
+    "16": 15.3,
+    "17": 15.9
+   }
+  },
+  "2449": {
+   "playerId": "2449",
+   "name": "Stefon Diggs",
+   "position": "WR",
+   "team": "WAS",
+   "value": 50.7,
+   "seasonPoints": 157.3,
+   "seasonRank": 52,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 12.6,
+    "15": 13,
+    "16": 12.1,
+    "17": 13
+   }
+  },
+  "2505": {
+   "playerId": "2505",
+   "name": "Darren Waller",
+   "position": "TE",
+   "team": "CAR",
+   "value": 33.2,
+   "seasonPoints": 122.6,
+   "seasonRank": 26,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 5,
+   "weekly": {
+    "14": 8.5,
+    "15": 8.6,
+    "16": 8.5,
+    "17": 7.6
+   }
+  },
+  "2747": {
+   "playerId": "2747",
+   "name": "Jason Myers",
+   "position": "K",
+   "team": "SEA",
+   "value": 33.3,
+   "seasonPoints": 41.5,
+   "seasonRank": 9,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 8.4,
+    "15": 8,
+    "16": 8.6,
+    "17": 8.3
+   }
+  },
+  "3163": {
+   "playerId": "3163",
+   "name": "Jared Goff",
+   "position": "QB",
+   "team": "DET",
+   "value": 77.1,
+   "seasonPoints": 283.5,
+   "seasonRank": 15,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 20.2,
+    "15": 16.9,
+    "16": 19.4,
+    "17": 20.6
+   }
+  },
+  "3198": {
+   "playerId": "3198",
+   "name": "Derrick Henry",
+   "position": "RB",
+   "team": "BAL",
+   "value": 58,
+   "seasonPoints": 246.9,
+   "seasonRank": 9,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 14.3,
+    "15": 12.8,
+    "16": 15,
+    "17": 15.9
+   }
+  },
+  "3214": {
+   "playerId": "3214",
+   "name": "Hunter Henry",
+   "position": "TE",
+   "team": "NE",
+   "value": 31.9,
+   "seasonPoints": 153.5,
+   "seasonRank": 17,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 7.6,
+    "15": 7.8,
+    "16": 8.6,
+    "17": 7.9
+   }
+  },
+  "3294": {
+   "playerId": "3294",
+   "name": "Dak Prescott",
+   "position": "QB",
+   "team": "DAL",
+   "value": 56.2,
+   "seasonPoints": 303.9,
+   "seasonRank": 7,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 14,
+   "weekly": {
+    "14": 0,
+    "15": 17.5,
+    "16": 18.4,
+    "17": 20.3
+   }
+  },
+  "3321": {
+   "playerId": "3321",
+   "name": "Tyreek Hill",
+   "position": "WR",
+   "team": "FA",
+   "value": 0,
+   "seasonPoints": 93.7,
+   "seasonRank": 80,
+   "injuryStatus": "Questionable",
+   "stash": false,
+   "bye": null,
+   "weekly": {
+    "14": 0,
+    "15": 0,
+    "16": 0,
+    "17": 0
+   }
+  },
+  "3451": {
+   "playerId": "3451",
+   "name": "Ka'imi Fairbairn",
+   "position": "K",
+   "team": "HOU",
+   "value": 34.1,
+   "seasonPoints": 39.5,
+   "seasonRank": 14,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 8.9,
+    "15": 8.8,
+    "16": 8.5,
+    "17": 7.9
+   }
+  },
+  "4034": {
+   "playerId": "4034",
+   "name": "Christian McCaffrey",
+   "position": "RB",
+   "team": "SF",
+   "value": 81.4,
+   "seasonPoints": 291,
+   "seasonRank": 3,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 18.9,
+    "15": 22.4,
+    "16": 19.5,
+    "17": 20.6
+   }
+  },
+  "4039": {
+   "playerId": "4039",
+   "name": "Cooper Kupp",
+   "position": "WR",
+   "team": "SEA",
+   "value": 24.8,
+   "seasonPoints": 86.4,
+   "seasonRank": 85,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 6.1,
+    "15": 6.4,
+    "16": 6.1,
+    "17": 6.3
+   }
+  },
+  "4046": {
+   "playerId": "4046",
+   "name": "Patrick Mahomes",
+   "position": "QB",
+   "team": "KC",
+   "value": 82.8,
+   "seasonPoints": 286.7,
+   "seasonRank": 14,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 5,
+   "weekly": {
+    "14": 20,
+    "15": 21.4,
+    "16": 19.3,
+    "17": 22.1
+   }
+  },
+  "4147": {
+   "playerId": "4147",
+   "name": "Samaje Perine",
+   "position": "RB",
+   "team": "CIN",
+   "value": 35.4,
+   "seasonPoints": 69.8,
+   "seasonRank": 53,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 7.8,
+    "15": 9.5,
+    "16": 9.8,
+    "17": 8.3
+   }
+  },
+  "4199": {
+   "playerId": "4199",
+   "name": "Aaron Jones Sr.",
+   "position": "RB",
+   "team": "MIN",
+   "value": 42.1,
+   "seasonPoints": 137.1,
+   "seasonRank": 39,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 10.6,
+    "15": 11.1,
+    "16": 10.3,
+    "17": 10.1
+   }
+  },
+  "4217": {
+   "playerId": "4217",
+   "name": "George Kittle",
+   "position": "TE",
+   "team": "SF",
+   "value": 57.6,
+   "seasonPoints": 169.3,
+   "seasonRank": 10,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 13.6,
+    "15": 15.6,
+    "16": 13.9,
+    "17": 14.5
+   }
+  },
+  "4866": {
+   "playerId": "4866",
+   "name": "Saquon Barkley",
+   "position": "RB",
+   "team": "PHI",
+   "value": 49.6,
+   "seasonPoints": 246.7,
+   "seasonRank": 10,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 14.8,
+    "15": 11.1,
+    "16": 12.7,
+    "17": 11.1
+   }
+  },
+  "4881": {
+   "playerId": "4881",
+   "name": "Lamar Jackson",
+   "position": "QB",
+   "team": "BAL",
+   "value": 0,
+   "seasonPoints": 326,
+   "seasonRank": 2,
+   "injuryStatus": "IR",
+   "stash": true,
+   "bye": 13,
+   "weekly": {
+    "14": 0,
+    "15": 0,
+    "16": 0,
+    "17": 0
+   }
+  },
+  "4892": {
+   "playerId": "4892",
+   "name": "Baker Mayfield",
+   "position": "QB",
+   "team": "TB",
+   "value": 60.3,
+   "seasonPoints": 274.9,
+   "seasonRank": 19,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 15.8,
+    "15": 16.4,
+    "16": 15.3,
+    "17": 12.9
+   }
+  },
+  "4943": {
+   "playerId": "4943",
+   "name": "Sam Darnold",
+   "position": "QB",
+   "team": "SEA",
+   "value": 62.1,
+   "seasonPoints": 262.7,
+   "seasonRank": 22,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 16.3,
+    "15": 16,
+    "16": 13.8,
+    "17": 16
+   }
+  },
+  "4983": {
+   "playerId": "4983",
+   "name": "DJ Moore",
+   "position": "WR",
+   "team": "BUF",
+   "value": 53.8,
+   "seasonPoints": 179,
+   "seasonRank": 33,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 12.5,
+    "15": 13.8,
+    "16": 12.7,
+    "17": 14.8
+   }
+  },
+  "4984": {
+   "playerId": "4984",
+   "name": "Josh Allen",
+   "position": "QB",
+   "team": "BUF",
+   "value": 94.4,
+   "seasonPoints": 361.5,
+   "seasonRank": 1,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 20.5,
+    "15": 25.4,
+    "16": 23,
+    "17": 25.6
+   }
+  },
+  "4993": {
+   "playerId": "4993",
+   "name": "Mike Gesicki",
+   "position": "TE",
+   "team": "CIN",
+   "value": 32.7,
+   "seasonPoints": 104.9,
+   "seasonRank": 29,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 7.5,
+    "15": 8,
+    "16": 8.7,
+    "17": 8.5
+   }
+  },
+  "5001": {
+   "playerId": "5001",
+   "name": "Dalton Schultz",
+   "position": "TE",
+   "team": "HOU",
+   "value": 33,
+   "seasonPoints": 150.9,
+   "seasonRank": 18,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 8.7,
+    "15": 8.2,
+    "16": 8.1,
+    "17": 8.1
+   }
+  },
+  "5012": {
+   "playerId": "5012",
+   "name": "Mark Andrews",
+   "position": "TE",
+   "team": "BAL",
+   "value": 33.2,
+   "seasonPoints": 162.5,
+   "seasonRank": 12,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 8.2,
+    "15": 8.4,
+    "16": 7.9,
+    "17": 8.7
+   }
+  },
+  "5022": {
+   "playerId": "5022",
+   "name": "Dallas Goedert",
+   "position": "TE",
+   "team": "PHI",
+   "value": 28.1,
+   "seasonPoints": 136,
+   "seasonRank": 23,
+   "injuryStatus": "Out",
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 0,
+    "15": 8.8,
+    "16": 9.7,
+    "17": 9.7
+   }
+  },
+  "5119": {
+   "playerId": "5119",
+   "name": "Jason Sanders",
+   "position": "K",
+   "team": "NYJ",
+   "value": 30.1,
+   "seasonPoints": 36,
+   "seasonRank": 28,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 7.1,
+    "15": 8.2,
+    "16": 7.5,
+    "17": 7.3
+   }
+  },
+  "5189": {
+   "playerId": "5189",
+   "name": "Eddy Pineiro",
+   "position": "K",
+   "team": "SF",
+   "value": 30.1,
+   "seasonPoints": 40.5,
+   "seasonRank": 12,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 7.9,
+    "15": 7.6,
+    "16": 7.3,
+    "17": 7.3
+   }
+  },
+  "5844": {
+   "playerId": "5844",
+   "name": "T.J. Hockenson",
+   "position": "TE",
+   "team": "MIN",
+   "value": 47,
+   "seasonPoints": 155,
+   "seasonRank": 16,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 11.2,
+    "15": 12,
+    "16": 12.1,
+    "17": 11.6
+   }
+  },
+  "5846": {
+   "playerId": "5846",
+   "name": "DK Metcalf",
+   "position": "WR",
+   "team": "PIT",
+   "value": 36.9,
+   "seasonPoints": 183.3,
+   "seasonRank": 32,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 9,
+   "weekly": {
+    "14": 9,
+    "15": 9.4,
+    "16": 8.5,
+    "17": 9.9
+   }
+  },
+  "5850": {
+   "playerId": "5850",
+   "name": "Josh Jacobs",
+   "position": "RB",
+   "team": "GB",
+   "value": 48.5,
+   "seasonPoints": 139.4,
+   "seasonRank": 38,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 11.2,
+    "15": 11.7,
+    "16": 13.5,
+    "17": 12.1
+   }
+  },
+  "5854": {
+   "playerId": "5854",
+   "name": "Drew Lock",
+   "position": "QB",
+   "team": "SEA",
+   "value": 0,
+   "seasonPoints": 0,
+   "seasonRank": 269,
+   "injuryStatus": "IR",
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 0,
+    "15": 0,
+    "16": 0,
+    "17": 0
+   }
+  },
+  "5859": {
+   "playerId": "5859",
+   "name": "A.J. Brown",
+   "position": "WR",
+   "team": "NE",
+   "value": 22.6,
+   "seasonPoints": 167,
+   "seasonRank": 46,
+   "injuryStatus": "IR",
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 0,
+    "15": 0,
+    "16": 11.9,
+    "17": 10.6
+   }
+  },
+  "5872": {
+   "playerId": "5872",
+   "name": "Deebo Samuel Sr.",
+   "position": "WR",
+   "team": "SF",
+   "value": 37.6,
+   "seasonPoints": 155.7,
+   "seasonRank": 54,
+   "injuryStatus": "Out",
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 8.9,
+    "15": 10.2,
+    "16": 9,
+    "17": 9.5
+   }
+  },
+  "5892": {
+   "playerId": "5892",
+   "name": "David Montgomery",
+   "position": "RB",
+   "team": "HOU",
+   "value": 38.1,
+   "seasonPoints": 206.1,
+   "seasonRank": 19,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 9.6,
+    "15": 9.2,
+    "16": 9.4,
+    "17": 9.8
+   }
+  },
+  "5947": {
+   "playerId": "5947",
+   "name": "Jakobi Meyers",
+   "position": "WR",
+   "team": "JAX",
+   "value": 36.7,
+   "seasonPoints": 169.3,
+   "seasonRank": 44,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 8.4,
+    "15": 8.8,
+    "16": 9.9,
+    "17": 9.6
+   }
+  },
+  "5967": {
+   "playerId": "5967",
+   "name": "Tony Pollard",
+   "position": "RB",
+   "team": "TEN",
+   "value": 63.2,
+   "seasonPoints": 160.1,
+   "seasonRank": 30,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 9,
+   "weekly": {
+    "14": 15.4,
+    "15": 17.1,
+    "16": 17.2,
+    "17": 13.5
+   }
+  },
+  "5995": {
+   "playerId": "5995",
+   "name": "Justice Hill",
+   "position": "RB",
+   "team": "BAL",
+   "value": 29.9,
+   "seasonPoints": 67.7,
+   "seasonRank": 54,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 7.4,
+    "15": 7.1,
+    "16": 7.5,
+    "17": 8
+   }
+  },
+  "6083": {
+   "playerId": "6083",
+   "name": "Matt Gay",
+   "position": "K",
+   "team": "LV",
+   "value": 33.4,
+   "seasonPoints": 34.5,
+   "seasonRank": 32,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 8.5,
+    "15": 7.8,
+    "16": 8.7,
+    "17": 8.4
+   }
+  },
+  "6528": {
+   "playerId": "6528",
+   "name": "Joey Slye",
+   "position": "K",
+   "team": "TEN",
+   "value": 30.6,
+   "seasonPoints": 32,
+   "seasonRank": 37,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 9,
+   "weekly": {
+    "14": 7.6,
+    "15": 7.8,
+    "16": 7.7,
+    "17": 7.4
+   }
+  },
+  "6650": {
+   "playerId": "6650",
+   "name": "Chase McLaughlin",
+   "position": "K",
+   "team": "TB",
+   "value": 34.2,
+   "seasonPoints": 39.5,
+   "seasonRank": 18,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 8,
+    "15": 8.8,
+    "16": 9,
+    "17": 8.5
+   }
+  },
+  "6770": {
+   "playerId": "6770",
+   "name": "Joe Burrow",
+   "position": "QB",
+   "team": "CIN",
+   "value": 92.4,
+   "seasonPoints": 306.1,
+   "seasonRank": 6,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 19.7,
+    "15": 22.7,
+    "16": 26.1,
+    "17": 23.9
+   }
+  },
+  "6786": {
+   "playerId": "6786",
+   "name": "CeeDee Lamb",
+   "position": "WR",
+   "team": "DAL",
+   "value": 58.1,
+   "seasonPoints": 270.5,
+   "seasonRank": 5,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 14,
+   "weekly": {
+    "14": 0,
+    "15": 18.6,
+    "16": 19.9,
+    "17": 19.6
+   }
+  },
+  "6790": {
+   "playerId": "6790",
+   "name": "D'Andre Swift",
+   "position": "RB",
+   "team": "CHI",
+   "value": 61.3,
+   "seasonPoints": 208,
+   "seasonRank": 16,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 16.3,
+    "15": 14.3,
+    "16": 14.9,
+    "17": 15.8
+   }
+  },
+  "6794": {
+   "playerId": "6794",
+   "name": "Justin Jefferson",
+   "position": "WR",
+   "team": "MIN",
+   "value": 75.9,
+   "seasonPoints": 250.4,
+   "seasonRank": 7,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 18.1,
+    "15": 19.5,
+    "16": 19.6,
+    "17": 18.8
+   }
+  },
+  "6797": {
+   "playerId": "6797",
+   "name": "Justin Herbert",
+   "position": "QB",
+   "team": "LAC",
+   "value": 61.1,
+   "seasonPoints": 295.5,
+   "seasonRank": 13,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 16.9,
+    "15": 14.4,
+    "16": 16.9,
+    "17": 12.9
+   }
+  },
+  "6801": {
+   "playerId": "6801",
+   "name": "Tee Higgins",
+   "position": "WR",
+   "team": "CIN",
+   "value": 67.1,
+   "seasonPoints": 224.4,
+   "seasonRank": 17,
+   "injuryStatus": "Out",
+   "stash": true,
+   "bye": 6,
+   "weekly": {
+    "14": 15.4,
+    "15": 16.5,
+    "16": 17.8,
+    "17": 17.4
+   }
+  },
+  "6804": {
+   "playerId": "6804",
+   "name": "Jordan Love",
+   "position": "QB",
+   "team": "GB",
+   "value": 79.8,
+   "seasonPoints": 278.5,
+   "seasonRank": 18,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 18.3,
+    "15": 21.4,
+    "16": 20.7,
+    "17": 19.4
+   }
+  },
+  "6813": {
+   "playerId": "6813",
+   "name": "Jonathan Taylor",
+   "position": "RB",
+   "team": "IND",
+   "value": 67.2,
+   "seasonPoints": 272.3,
+   "seasonRank": 4,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 15.7,
+    "15": 17.7,
+    "16": 17.7,
+    "17": 16.2
+   }
+  },
+  "6865": {
+   "playerId": "6865",
+   "name": "Colby Parkinson",
+   "position": "TE",
+   "team": "LAR",
+   "value": 27.2,
+   "seasonPoints": 76.3,
+   "seasonRank": 39,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 6.6,
+    "15": 7.6,
+    "16": 6.2,
+    "17": 6.8
+   }
+  },
+  "7002": {
+   "playerId": "7002",
+   "name": "Juwan Johnson",
+   "position": "TE",
+   "team": "NO",
+   "value": 30.1,
+   "seasonPoints": 140.9,
+   "seasonRank": 22,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 7.1,
+    "15": 7.4,
+    "16": 8.1,
+    "17": 7.5
+   }
+  },
+  "7021": {
+   "playerId": "7021",
+   "name": "Rico Dowdle",
+   "position": "RB",
+   "team": "PIT",
+   "value": 35.2,
+   "seasonPoints": 161.1,
+   "seasonRank": 28,
+   "injuryStatus": "Out",
+   "stash": true,
+   "bye": 9,
+   "weekly": {
+    "14": 8.2,
+    "15": 7.8,
+    "16": 9.7,
+    "17": 9.6
+   }
+  },
+  "7042": {
+   "playerId": "7042",
+   "name": "Tyler Bass",
+   "position": "K",
+   "team": "BUF",
+   "value": 31.5,
+   "seasonPoints": 42.5,
+   "seasonRank": 4,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 7.9,
+    "15": 7.5,
+    "16": 7.9,
+    "17": 8.3
+   }
+  },
+  "7523": {
+   "playerId": "7523",
+   "name": "Trevor Lawrence",
+   "position": "QB",
+   "team": "JAX",
+   "value": 85,
+   "seasonPoints": 303.4,
+   "seasonRank": 8,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 18.4,
+    "15": 20.7,
+    "16": 23.5,
+    "17": 22.3
+   }
+  },
+  "7525": {
+   "playerId": "7525",
+   "name": "DeVonta Smith",
+   "position": "WR",
+   "team": "PHI",
+   "value": 57,
+   "seasonPoints": 229.2,
+   "seasonRank": 13,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 15,
+    "15": 13,
+    "16": 14.5,
+    "17": 14.5
+   }
+  },
+  "7526": {
+   "playerId": "7526",
+   "name": "Jaylen Waddle",
+   "position": "WR",
+   "team": "DEN",
+   "value": 45.2,
+   "seasonPoints": 221,
+   "seasonRank": 21,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 10.3,
+    "15": 12.5,
+    "16": 10.3,
+    "17": 12.2
+   }
+  },
+  "7543": {
+   "playerId": "7543",
+   "name": "Travis Etienne Jr.",
+   "position": "RB",
+   "team": "NO",
+   "value": 35.2,
+   "seasonPoints": 207.7,
+   "seasonRank": 18,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 9.6,
+    "15": 7.6,
+    "16": 8.8,
+    "17": 9.3
+   }
+  },
+  "7547": {
+   "playerId": "7547",
+   "name": "Amon-Ra St. Brown",
+   "position": "WR",
+   "team": "DET",
+   "value": 81.7,
+   "seasonPoints": 280.5,
+   "seasonRank": 4,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 21.8,
+    "15": 19,
+    "16": 19.9,
+    "17": 21.1
+   }
+  },
+  "7553": {
+   "playerId": "7553",
+   "name": "Kyle Pitts Sr.",
+   "position": "TE",
+   "team": "ATL",
+   "value": 36.4,
+   "seasonPoints": 171.6,
+   "seasonRank": 8,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 7.8,
+    "15": 9.9,
+    "16": 9.1,
+    "17": 9.6
+   }
+  },
+  "7564": {
+   "playerId": "7564",
+   "name": "Ja'Marr Chase",
+   "position": "WR",
+   "team": "CIN",
+   "value": 75.6,
+   "seasonPoints": 311.1,
+   "seasonRank": 2,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 17.3,
+    "15": 18.5,
+    "16": 20.1,
+    "17": 19.6
+   }
+  },
+  "7569": {
+   "playerId": "7569",
+   "name": "Nico Collins",
+   "position": "WR",
+   "team": "HOU",
+   "value": 61.7,
+   "seasonPoints": 262,
+   "seasonRank": 6,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 15.9,
+    "15": 15.4,
+    "16": 15.2,
+    "17": 15.2
+   }
+  },
+  "7588": {
+   "playerId": "7588",
+   "name": "Javonte Williams",
+   "position": "RB",
+   "team": "DAL",
+   "value": 49.9,
+   "seasonPoints": 212,
+   "seasonRank": 13,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 14,
+   "weekly": {
+    "14": 0,
+    "15": 15.2,
+    "16": 16.4,
+    "17": 18.3
+   }
+  },
+  "7594": {
+   "playerId": "7594",
+   "name": "Chuba Hubbard",
+   "position": "RB",
+   "team": "CAR",
+   "value": 68.6,
+   "seasonPoints": 147.9,
+   "seasonRank": 36,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 5,
+   "weekly": {
+    "14": 18.6,
+    "15": 18.8,
+    "16": 15.7,
+    "17": 15.4
+   }
+  },
+  "7600": {
+   "playerId": "7600",
+   "name": "Pat Freiermuth",
+   "position": "TE",
+   "team": "PIT",
+   "value": 30.9,
+   "seasonPoints": 128.4,
+   "seasonRank": 25,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 9,
+   "weekly": {
+    "14": 8,
+    "15": 7.7,
+    "16": 7.2,
+    "17": 8.1
+   }
+  },
+  "7611": {
+   "playerId": "7611",
+   "name": "Rhamondre Stevenson",
+   "position": "RB",
+   "team": "NE",
+   "value": 58,
+   "seasonPoints": 169,
+   "seasonRank": 27,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 14.6,
+    "15": 13.7,
+    "16": 15.1,
+    "17": 14.6
+   }
+  },
+  "7839": {
+   "playerId": "7839",
+   "name": "Evan McPherson",
+   "position": "K",
+   "team": "CIN",
+   "value": 34.1,
+   "seasonPoints": 41.5,
+   "seasonRank": 10,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 8.1,
+    "15": 8.4,
+    "16": 9.4,
+    "17": 8.2
+   }
+  },
+  "8112": {
+   "playerId": "8112",
+   "name": "Drake London",
+   "position": "WR",
+   "team": "ATL",
+   "value": 65.8,
+   "seasonPoints": 250.2,
+   "seasonRank": 8,
+   "injuryStatus": "Questionable",
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 14.2,
+    "15": 17.9,
+    "16": 16.4,
+    "17": 17.3
+   }
+  },
+  "8130": {
+   "playerId": "8130",
+   "name": "Trey McBride",
+   "position": "TE",
+   "team": "ARI",
+   "value": 51,
+   "seasonPoints": 234.9,
+   "seasonRank": 1,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 14,
+   "weekly": {
+    "14": 0,
+    "15": 16.5,
+    "16": 16.9,
+    "17": 17.6
+   }
+  },
+  "8131": {
+   "playerId": "8131",
+   "name": "Isaiah Likely",
+   "position": "TE",
+   "team": "NYG",
+   "value": 55.5,
+   "seasonPoints": 157.3,
+   "seasonRank": 15,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 12,
+    "15": 13.4,
+    "16": 14.9,
+    "17": 15.3
+   }
+  },
+  "8132": {
+   "playerId": "8132",
+   "name": "Tyler Allgeier",
+   "position": "RB",
+   "team": "ARI",
+   "value": 25.2,
+   "seasonPoints": 77.2,
+   "seasonRank": 50,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 14,
+   "weekly": {
+    "14": 0,
+    "15": 7.9,
+    "16": 8.3,
+    "17": 9
+   }
+  },
+  "8134": {
+   "playerId": "8134",
+   "name": "Khalil Shakir",
+   "position": "WR",
+   "team": "BUF",
+   "value": 38.8,
+   "seasonPoints": 170.7,
+   "seasonRank": 42,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 9.1,
+    "15": 9.9,
+    "16": 9.1,
+    "17": 10.7
+   }
+  },
+  "8137": {
+   "playerId": "8137",
+   "name": "George Pickens",
+   "position": "WR",
+   "team": "DAL",
+   "value": 42.8,
+   "seasonPoints": 245.7,
+   "seasonRank": 9,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 14,
+   "weekly": {
+    "14": 0,
+    "15": 13.8,
+    "16": 14.6,
+    "17": 14.5
+   }
+  },
+  "8138": {
+   "playerId": "8138",
+   "name": "James Cook III",
+   "position": "RB",
+   "team": "BUF",
+   "value": 70.7,
+   "seasonPoints": 260.8,
+   "seasonRank": 5,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 16.5,
+    "15": 20,
+    "16": 17,
+    "17": 17.2
+   }
+  },
+  "8144": {
+   "playerId": "8144",
+   "name": "Chris Olave",
+   "position": "WR",
+   "team": "NO",
+   "value": 58.4,
+   "seasonPoints": 235.9,
+   "seasonRank": 11,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 13.8,
+    "15": 14.3,
+    "16": 15.9,
+    "17": 14.5
+   }
+  },
+  "8146": {
+   "playerId": "8146",
+   "name": "Garrett Wilson",
+   "position": "WR",
+   "team": "NYJ",
+   "value": 57.9,
+   "seasonPoints": 224.9,
+   "seasonRank": 16,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 13.7,
+    "15": 15.7,
+    "16": 15.2,
+    "17": 13.3
+   }
+  },
+  "8148": {
+   "playerId": "8148",
+   "name": "Jameson Williams",
+   "position": "WR",
+   "team": "DET",
+   "value": 53.2,
+   "seasonPoints": 206.2,
+   "seasonRank": 27,
+   "injuryStatus": "Questionable",
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 14.1,
+    "15": 12.3,
+    "16": 13,
+    "17": 13.8
+   }
+  },
+  "8150": {
+   "playerId": "8150",
+   "name": "Kyren Williams",
+   "position": "RB",
+   "team": "LAR",
+   "value": 42.5,
+   "seasonPoints": 208,
+   "seasonRank": 17,
+   "injuryStatus": "Questionable",
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 9.7,
+    "15": 12.9,
+    "16": 9.8,
+    "17": 10.1
+   }
+  },
+  "8151": {
+   "playerId": "8151",
+   "name": "Kenneth Walker III",
+   "position": "RB",
+   "team": "KC",
+   "value": 88.1,
+   "seasonPoints": 244,
+   "seasonRank": 11,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 5,
+   "weekly": {
+    "14": 23,
+    "15": 22.5,
+    "16": 19.9,
+    "17": 22.7
+   }
+  },
+  "8155": {
+   "playerId": "8155",
+   "name": "Breece Hall",
+   "position": "RB",
+   "team": "NYJ",
+   "value": 47.1,
+   "seasonPoints": 211,
+   "seasonRank": 15,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 11.5,
+    "15": 11.9,
+    "16": 12.6,
+    "17": 11.1
+   }
+  },
+  "8167": {
+   "playerId": "8167",
+   "name": "Christian Watson",
+   "position": "WR",
+   "team": "GB",
+   "value": 68.6,
+   "seasonPoints": 207.6,
+   "seasonRank": 26,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 16.1,
+    "15": 18.4,
+    "16": 17.5,
+    "17": 16.7
+   }
+  },
+  "8172": {
+   "playerId": "8172",
+   "name": "Greg Dulcich",
+   "position": "TE",
+   "team": "MIA",
+   "value": 26.9,
+   "seasonPoints": 110.9,
+   "seasonRank": 28,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 6.1,
+    "15": 6.8,
+    "16": 7.6,
+    "17": 6.4
+   }
+  },
+  "8183": {
+   "playerId": "8183",
+   "name": "Brock Purdy",
+   "position": "QB",
+   "team": "SF",
+   "value": 86.9,
+   "seasonPoints": 303.2,
+   "seasonRank": 9,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 19.6,
+    "15": 24.6,
+    "16": 20.4,
+    "17": 22.3
+   }
+  },
+  "8210": {
+   "playerId": "8210",
+   "name": "Chig Okonkwo",
+   "position": "TE",
+   "team": "WAS",
+   "value": 37.5,
+   "seasonPoints": 144.1,
+   "seasonRank": 19,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 9.3,
+    "15": 9.6,
+    "16": 8.9,
+    "17": 9.7
+   }
+  },
+  "8228": {
+   "playerId": "8228",
+   "name": "Jaylen Warren",
+   "position": "RB",
+   "team": "PIT",
+   "value": 50.9,
+   "seasonPoints": 170.6,
+   "seasonRank": 25,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 9,
+   "weekly": {
+    "14": 11.7,
+    "15": 11.5,
+    "16": 14,
+    "17": 13.7
+   }
+  },
+  "8259": {
+   "playerId": "8259",
+   "name": "Cameron Dicker",
+   "position": "K",
+   "team": "LAC",
+   "value": 29.9,
+   "seasonPoints": 35.5,
+   "seasonRank": 30,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 7.7,
+    "15": 7.2,
+    "16": 7.9,
+    "17": 7.2
+   }
+  },
+  "8408": {
+   "playerId": "8408",
+   "name": "Jordan Mason",
+   "position": "RB",
+   "team": "MIN",
+   "value": 38.6,
+   "seasonPoints": 153.7,
+   "seasonRank": 33,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 9.9,
+    "15": 10.2,
+    "16": 9.3,
+    "17": 9.3
+   }
+  },
+  "9221": {
+   "playerId": "9221",
+   "name": "Jahmyr Gibbs",
+   "position": "RB",
+   "team": "DET",
+   "value": 111.2,
+   "seasonPoints": 331.4,
+   "seasonRank": 1,
+   "injuryStatus": "Questionable",
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 29.8,
+    "15": 25.2,
+    "16": 27.5,
+    "17": 28.7
+   }
+  },
+  "9224": {
+   "playerId": "9224",
+   "name": "Chase Brown",
+   "position": "RB",
+   "team": "CIN",
+   "value": 47.9,
+   "seasonPoints": 255.2,
+   "seasonRank": 7,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 10.2,
+    "15": 13,
+    "16": 13.6,
+    "17": 11
+   }
+  },
+  "9228": {
+   "playerId": "9228",
+   "name": "Bryce Young",
+   "position": "QB",
+   "team": "CAR",
+   "value": 71.3,
+   "seasonPoints": 235.6,
+   "seasonRank": 24,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 5,
+   "weekly": {
+    "14": 18.9,
+    "15": 18.6,
+    "16": 17.7,
+    "17": 16.1
+   }
+  },
+  "9229": {
+   "playerId": "9229",
+   "name": "Anthony Richardson Sr.",
+   "position": "QB",
+   "team": "IND",
+   "value": 59.4,
+   "seasonPoints": 21.3,
+   "seasonRank": 46,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 14.7,
+    "15": 15.6,
+    "16": 15.3,
+    "17": 13.8
+   }
+  },
+  "9480": {
+   "playerId": "9480",
+   "name": "Brenton Strange",
+   "position": "TE",
+   "team": "JAX",
+   "value": 39.4,
+   "seasonPoints": 161,
+   "seasonRank": 13,
+   "injuryStatus": "Out",
+   "stash": true,
+   "bye": 7,
+   "weekly": {
+    "14": 9.1,
+    "15": 9.6,
+    "16": 10.5,
+    "17": 10.3
+   }
+  },
+  "9482": {
+   "playerId": "9482",
+   "name": "Michael Mayer",
+   "position": "TE",
+   "team": "LV",
+   "value": 26.7,
+   "seasonPoints": 80.8,
+   "seasonRank": 35,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 6.8,
+    "15": 6,
+    "16": 7,
+    "17": 7
+   }
+  },
+  "9484": {
+   "playerId": "9484",
+   "name": "Tucker Kraft",
+   "position": "TE",
+   "team": "GB",
+   "value": 46.3,
+   "seasonPoints": 174.4,
+   "seasonRank": 7,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 10.6,
+    "15": 12.7,
+    "16": 11.9,
+    "17": 11.2
+   }
+  },
+  "9487": {
+   "playerId": "9487",
+   "name": "Parker Washington",
+   "position": "WR",
+   "team": "JAX",
+   "value": 61.4,
+   "seasonPoints": 212.4,
+   "seasonRank": 23,
+   "injuryStatus": "Out",
+   "stash": true,
+   "bye": 7,
+   "weekly": {
+    "14": 14,
+    "15": 14.9,
+    "16": 16.5,
+    "17": 16
+   }
+  },
+  "9488": {
+   "playerId": "9488",
+   "name": "Jaxon Smith-Njigba",
+   "position": "WR",
+   "team": "SEA",
+   "value": 95.3,
+   "seasonPoints": 284.6,
+   "seasonRank": 3,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 23.5,
+    "15": 24.2,
+    "16": 23.4,
+    "17": 24.2
+   }
+  },
+  "9493": {
+   "playerId": "9493",
+   "name": "Puka Nacua",
+   "position": "WR",
+   "team": "LAR",
+   "value": 0,
+   "seasonPoints": 312.5,
+   "seasonRank": 1,
+   "injuryStatus": "IR",
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 0,
+    "15": 0,
+    "16": 0,
+    "17": 0
+   }
+  },
+  "9500": {
+   "playerId": "9500",
+   "name": "Josh Downs",
+   "position": "WR",
+   "team": "KC",
+   "value": 36.1,
+   "seasonPoints": 172.3,
+   "seasonRank": 38,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 5,
+   "weekly": {
+    "14": 8.8,
+    "15": 9.2,
+    "16": 8.6,
+    "17": 9.4
+   }
+  },
+  "9509": {
+   "playerId": "9509",
+   "name": "Bijan Robinson",
+   "position": "RB",
+   "team": "ATL",
+   "value": 80.9,
+   "seasonPoints": 324.9,
+   "seasonRank": 2,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 18.8,
+    "15": 20.5,
+    "16": 19,
+    "17": 22.6
+   }
+  },
+  "9511": {
+   "playerId": "9511",
+   "name": "Keaton Mitchell",
+   "position": "RB",
+   "team": "LAC",
+   "value": 22.8,
+   "seasonPoints": 96.9,
+   "seasonRank": 47,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 6.7,
+    "15": 5.2,
+    "16": 5.8,
+    "17": 5.1
+   }
+  },
+  "9753": {
+   "playerId": "9753",
+   "name": "Zach Charbonnet",
+   "position": "RB",
+   "team": "SEA",
+   "value": 51.6,
+   "seasonPoints": 67.2,
+   "seasonRank": 55,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 14.2,
+    "15": 12.1,
+    "16": 10.7,
+    "17": 14.6
+   }
+  },
+  "9756": {
+   "playerId": "9756",
+   "name": "Jordan Addison",
+   "position": "WR",
+   "team": "MIN",
+   "value": 40.1,
+   "seasonPoints": 171.7,
+   "seasonRank": 39,
+   "injuryStatus": "Questionable",
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 9.6,
+    "15": 10.3,
+    "16": 10.3,
+    "17": 9.9
+   }
+  },
+  "9758": {
+   "playerId": "9758",
+   "name": "C.J. Stroud",
+   "position": "QB",
+   "team": "HOU",
+   "value": 72.5,
+   "seasonPoints": 247.8,
+   "seasonRank": 23,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 19.5,
+    "15": 17.1,
+    "16": 18.6,
+    "17": 17.4
+   }
+  },
+  "9997": {
+   "playerId": "9997",
+   "name": "Zay Flowers",
+   "position": "WR",
+   "team": "BAL",
+   "value": 68.4,
+   "seasonPoints": 228.2,
+   "seasonRank": 15,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 17.1,
+    "15": 17.3,
+    "16": 16.4,
+    "17": 17.7
+   }
+  },
+  "10213": {
+   "playerId": "10213",
+   "name": "Tre Tucker",
+   "position": "WR",
+   "team": "LV",
+   "value": 38.8,
+   "seasonPoints": 125.9,
+   "seasonRank": 62,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 9.9,
+    "15": 8.7,
+    "16": 10,
+    "17": 10.2
+   }
+  },
+  "10218": {
+   "playerId": "10218",
+   "name": "Xavier Hutchinson",
+   "position": "WR",
+   "team": "HOU",
+   "value": 20.9,
+   "seasonPoints": 36.7,
+   "seasonRank": 127,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 5.5,
+    "15": 5.2,
+    "16": 5.1,
+    "17": 5.1
+   }
+  },
+  "10219": {
+   "playerId": "10219",
+   "name": "Chris Rodriguez Jr.",
+   "position": "RB",
+   "team": "JAX",
+   "value": 24,
+   "seasonPoints": 132.5,
+   "seasonRank": 41,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 5.4,
+    "15": 6,
+    "16": 6.8,
+    "17": 5.9
+   }
+  },
+  "10229": {
+   "playerId": "10229",
+   "name": "Rashee Rice",
+   "position": "WR",
+   "team": "KC",
+   "value": 53.6,
+   "seasonPoints": 229.3,
+   "seasonRank": 12,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 5,
+   "weekly": {
+    "14": 13.2,
+    "15": 13.7,
+    "16": 12.8,
+    "17": 13.9
+   }
+  },
+  "10232": {
+   "playerId": "10232",
+   "name": "Michael Wilson",
+   "position": "WR",
+   "team": "ARI",
+   "value": 0,
+   "seasonPoints": 166,
+   "seasonRank": 47,
+   "injuryStatus": "IR",
+   "stash": false,
+   "bye": 14,
+   "weekly": {
+    "14": 0,
+    "15": 0,
+    "16": 0,
+    "17": 0
+   }
+  },
+  "10236": {
+   "playerId": "10236",
+   "name": "Dalton Kincaid",
+   "position": "TE",
+   "team": "BUF",
+   "value": 39.8,
+   "seasonPoints": 163.6,
+   "seasonRank": 11,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 9.5,
+    "15": 10.1,
+    "16": 9.4,
+    "17": 10.9
+   }
+  },
+  "10859": {
+   "playerId": "10859",
+   "name": "Sam LaPorta",
+   "position": "TE",
+   "team": "DET",
+   "value": 50.2,
+   "seasonPoints": 196.5,
+   "seasonRank": 5,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 13.4,
+    "15": 11.6,
+    "16": 12.2,
+    "17": 13
+   }
+  },
+  "11292": {
+   "playerId": "11292",
+   "name": "Tommy DeVito",
+   "position": "QB",
+   "team": "NE",
+   "value": 54.5,
+   "seasonPoints": 12.4,
+   "seasonRank": 60,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 12.3,
+    "15": 12.5,
+    "16": 16,
+    "17": 13.8
+   }
+  },
+  "11533": {
+   "playerId": "11533",
+   "name": "Brandon Aubrey",
+   "position": "K",
+   "team": "DAL",
+   "value": 26.9,
+   "seasonPoints": 41.5,
+   "seasonRank": 6,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 14,
+   "weekly": {
+    "14": 0,
+    "15": 8.3,
+    "16": 9.4,
+    "17": 9.2
+   }
+  },
+  "11539": {
+   "playerId": "11539",
+   "name": "Jake Bates",
+   "position": "K",
+   "team": "DET",
+   "value": 32.8,
+   "seasonPoints": 44.5,
+   "seasonRank": 3,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 9,
+    "15": 7.9,
+    "16": 8.7,
+    "17": 7.3
+   }
+  },
+  "11560": {
+   "playerId": "11560",
+   "name": "Caleb Williams",
+   "position": "QB",
+   "team": "CHI",
+   "value": 78.6,
+   "seasonPoints": 299.3,
+   "seasonRank": 10,
+   "injuryStatus": "Questionable",
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 22.2,
+    "15": 17.2,
+    "16": 17.8,
+    "17": 21.3
+   }
+  },
+  "11563": {
+   "playerId": "11563",
+   "name": "Bo Nix",
+   "position": "QB",
+   "team": "DEN",
+   "value": 66.7,
+   "seasonPoints": 295.7,
+   "seasonRank": 12,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 16.1,
+    "15": 18.9,
+    "16": 14.3,
+    "17": 17.5
+   }
+  },
+  "11564": {
+   "playerId": "11564",
+   "name": "Drake Maye",
+   "position": "QB",
+   "team": "NE",
+   "value": 0,
+   "seasonPoints": 320.8,
+   "seasonRank": 3,
+   "injuryStatus": "Out",
+   "stash": true,
+   "bye": 11,
+   "weekly": {
+    "14": 0,
+    "15": 0,
+    "16": 0,
+    "17": 0
+   }
+  },
+  "11565": {
+   "playerId": "11565",
+   "name": "J.J. McCarthy",
+   "position": "QB",
+   "team": "NYG",
+   "value": 61.3,
+   "seasonPoints": 13.6,
+   "seasonRank": 49,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 12.5,
+    "15": 14,
+    "16": 17.1,
+    "17": 17.8
+   }
+  },
+  "11566": {
+   "playerId": "11566",
+   "name": "Jayden Daniels",
+   "position": "QB",
+   "team": "WAS",
+   "value": 73.6,
+   "seasonPoints": 308.7,
+   "seasonRank": 5,
+   "injuryStatus": "Out",
+   "stash": true,
+   "bye": 7,
+   "weekly": {
+    "14": 17.9,
+    "15": 20,
+    "16": 17.5,
+    "17": 18.2
+   }
+  },
+  "11576": {
+   "playerId": "11576",
+   "name": "Braelon Allen",
+   "position": "RB",
+   "team": "NYJ",
+   "value": 34.6,
+   "seasonPoints": 52.2,
+   "seasonRank": 73,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 8.5,
+    "15": 8.8,
+    "16": 9.2,
+    "17": 8.1
+   }
+  },
+  "11579": {
+   "playerId": "11579",
+   "name": "Audric Estime",
+   "position": "RB",
+   "team": "NO",
+   "value": 32.8,
+   "seasonPoints": 22.6,
+   "seasonRank": 98,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 8.7,
+    "15": 7.2,
+    "16": 8.2,
+    "17": 8.6
+   }
+  },
+  "11584": {
+   "playerId": "11584",
+   "name": "Bucky Irving",
+   "position": "RB",
+   "team": "TB",
+   "value": 70.3,
+   "seasonPoints": 197.3,
+   "seasonRank": 21,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 16.6,
+    "15": 19.3,
+    "16": 19,
+    "17": 15.4
+   }
+  },
+  "11586": {
+   "playerId": "11586",
+   "name": "Blake Corum",
+   "position": "RB",
+   "team": "LAR",
+   "value": 60.8,
+   "seasonPoints": 135.3,
+   "seasonRank": 40,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 13.6,
+    "15": 18.7,
+    "16": 14.2,
+    "17": 14.3
+   }
+  },
+  "11603": {
+   "playerId": "11603",
+   "name": "AJ Barner",
+   "position": "TE",
+   "team": "SEA",
+   "value": 28.6,
+   "seasonPoints": 142.4,
+   "seasonRank": 20,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 7.2,
+    "15": 7.3,
+    "16": 6.9,
+    "17": 7.3
+   }
+  },
+  "11604": {
+   "playerId": "11604",
+   "name": "Brock Bowers",
+   "position": "TE",
+   "team": "LV",
+   "value": 78.1,
+   "seasonPoints": 226.5,
+   "seasonRank": 2,
+   "injuryStatus": "Out",
+   "stash": true,
+   "bye": 13,
+   "weekly": {
+    "14": 19.8,
+    "15": 17.8,
+    "16": 20.2,
+    "17": 20.4
+   }
+  },
+  "11620": {
+   "playerId": "11620",
+   "name": "Rome Odunze",
+   "position": "WR",
+   "team": "CHI",
+   "value": 51.4,
+   "seasonPoints": 207.9,
+   "seasonRank": 25,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 14.2,
+    "15": 11.5,
+    "16": 12.3,
+    "17": 13.4
+   }
+  },
+  "11632": {
+   "playerId": "11632",
+   "name": "Malik Nabers",
+   "position": "WR",
+   "team": "NYG",
+   "value": 62.1,
+   "seasonPoints": 236.7,
+   "seasonRank": 10,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 13.3,
+    "15": 14.9,
+    "16": 16.7,
+    "17": 17.2
+   }
+  },
+  "11635": {
+   "playerId": "11635",
+   "name": "Ladd McConkey",
+   "position": "WR",
+   "team": "LAC",
+   "value": 47.3,
+   "seasonPoints": 228.2,
+   "seasonRank": 14,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 12.2,
+    "15": 11.5,
+    "16": 12.9,
+    "17": 10.8
+   }
+  },
+  "11646": {
+   "playerId": "11646",
+   "name": "Jalen Coker",
+   "position": "WR",
+   "team": "CAR",
+   "value": 51.5,
+   "seasonPoints": 165.9,
+   "seasonRank": 48,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 5,
+   "weekly": {
+    "14": 13.2,
+    "15": 13.4,
+    "16": 13.2,
+    "17": 11.7
+   }
+  },
+  "11653": {
+   "playerId": "11653",
+   "name": "Charlie Smyth",
+   "position": "K",
+   "team": "NO",
+   "value": 30.7,
+   "seasonPoints": 35,
+   "seasonRank": 31,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 7,
+    "15": 7.6,
+    "16": 8.4,
+    "17": 7.7
+   }
+  },
+  "11655": {
+   "playerId": "11655",
+   "name": "Tyrone Tracy Jr.",
+   "position": "RB",
+   "team": "NYG",
+   "value": 29.9,
+   "seasonPoints": 111.3,
+   "seasonRank": 45,
+   "injuryStatus": "IR",
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 6.3,
+    "15": 7.5,
+    "16": 7.7,
+    "17": 8.4
+   }
+  },
+  "11783": {
+   "playerId": "11783",
+   "name": "Ryan Flournoy",
+   "position": "WR",
+   "team": "DAL",
+   "value": 23.6,
+   "seasonPoints": 121.2,
+   "seasonRank": 64,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 14,
+   "weekly": {
+    "14": 0,
+    "15": 7.6,
+    "16": 8.1,
+    "17": 8
+   }
+  },
+  "11786": {
+   "playerId": "11786",
+   "name": "Cam Little",
+   "position": "K",
+   "team": "JAX",
+   "value": 36.7,
+   "seasonPoints": 41.5,
+   "seasonRank": 7,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 9.1,
+    "15": 9,
+    "16": 9.6,
+    "17": 9
+   }
+  },
+  "11792": {
+   "playerId": "11792",
+   "name": "Will Reichard",
+   "position": "K",
+   "team": "MIN",
+   "value": 36.3,
+   "seasonPoints": 39,
+   "seasonRank": 19,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 8.7,
+    "15": 9.3,
+    "16": 9.7,
+    "17": 8.6
+   }
+  },
+  "11834": {
+   "playerId": "11834",
+   "name": "Devaughn Vele",
+   "position": "WR",
+   "team": "NO",
+   "value": 34.8,
+   "seasonPoints": 110.6,
+   "seasonRank": 68,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 8.2,
+    "15": 8.6,
+    "16": 9.5,
+    "17": 8.6
+   }
+  },
+  "12185": {
+   "playerId": "12185",
+   "name": "Spencer Shrader",
+   "position": "K",
+   "team": "IND",
+   "value": 32.1,
+   "seasonPoints": 39,
+   "seasonRank": 20,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 8,
+    "15": 8.4,
+    "16": 8.4,
+    "17": 7.3
+   }
+  },
+  "12469": {
+   "playerId": "12469",
+   "name": "Dylan Sampson",
+   "position": "RB",
+   "team": "CLE",
+   "value": 33.1,
+   "seasonPoints": 88.7,
+   "seasonRank": 48,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 8.5,
+    "15": 8.2,
+    "16": 7.5,
+    "17": 8.9
+   }
+  },
+  "12474": {
+   "playerId": "12474",
+   "name": "Woody Marks",
+   "position": "RB",
+   "team": "HOU",
+   "value": 32.4,
+   "seasonPoints": 83.8,
+   "seasonRank": 49,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 8.2,
+    "15": 7.8,
+    "16": 8,
+    "17": 8.4
+   }
+  },
+  "12481": {
+   "playerId": "12481",
+   "name": "Cam Skattebo",
+   "position": "RB",
+   "team": "NYG",
+   "value": 42.1,
+   "seasonPoints": 201.2,
+   "seasonRank": 20,
+   "injuryStatus": "Out",
+   "stash": true,
+   "bye": 8,
+   "weekly": {
+    "14": 8.7,
+    "15": 10.5,
+    "16": 10.8,
+    "17": 12.1
+   }
+  },
+  "12489": {
+   "playerId": "12489",
+   "name": "RJ Harvey",
+   "position": "RB",
+   "team": "DEN",
+   "value": 37.3,
+   "seasonPoints": 144.1,
+   "seasonRank": 37,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 8.8,
+    "15": 10.3,
+    "16": 8.6,
+    "17": 9.6
+   }
+  },
+  "12490": {
+   "playerId": "12490",
+   "name": "Bhayshul Tuten",
+   "position": "RB",
+   "team": "JAX",
+   "value": 60.5,
+   "seasonPoints": 174.8,
+   "seasonRank": 23,
+   "injuryStatus": "Out",
+   "stash": true,
+   "bye": 7,
+   "weekly": {
+    "14": 13.3,
+    "15": 15.1,
+    "16": 17.4,
+    "17": 14.7
+   }
+  },
+  "12491": {
+   "playerId": "12491",
+   "name": "Corey Kiner",
+   "position": "RB",
+   "team": "NE",
+   "value": 17.6,
+   "seasonPoints": 0,
+   "seasonRank": 224,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 4.9,
+    "15": 4,
+    "16": 4.4,
+    "17": 4.3
+   }
+  },
+  "12492": {
+   "playerId": "12492",
+   "name": "Pat Bryant",
+   "position": "WR",
+   "team": "DEN",
+   "value": 35.7,
+   "seasonPoints": 96.4,
+   "seasonRank": 77,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 10.2,
+    "15": 9.1,
+    "16": 7.7,
+    "17": 8.8
+   }
+  },
+  "12495": {
+   "playerId": "12495",
+   "name": "Ollie Gordon II",
+   "position": "RB",
+   "team": "MIA",
+   "value": 56,
+   "seasonPoints": 23.2,
+   "seasonRank": 97,
+   "injuryStatus": "Questionable",
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 11.2,
+    "15": 14.6,
+    "16": 16.1,
+    "17": 14
+   }
+  },
+  "12499": {
+   "playerId": "12499",
+   "name": "Elic Ayomanor",
+   "position": "WR",
+   "team": "TEN",
+   "value": 34.1,
+   "seasonPoints": 56.7,
+   "seasonRank": 115,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 9,
+   "weekly": {
+    "14": 8.9,
+    "15": 8.4,
+    "16": 8.7,
+    "17": 8
+   }
+  },
+  "12501": {
+   "playerId": "12501",
+   "name": "Matthew Golden",
+   "position": "WR",
+   "team": "GB",
+   "value": 67.8,
+   "seasonPoints": 170,
+   "seasonRank": 43,
+   "injuryStatus": "Questionable",
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 15.4,
+    "15": 18.6,
+    "16": 17.4,
+    "17": 16.4
+   }
+  },
+  "12502": {
+   "playerId": "12502",
+   "name": "Gunnar Helm",
+   "position": "TE",
+   "team": "TEN",
+   "value": 30.8,
+   "seasonPoints": 130.3,
+   "seasonRank": 24,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 9,
+   "weekly": {
+    "14": 8,
+    "15": 7.6,
+    "16": 7.9,
+    "17": 7.3
+   }
+  },
+  "12506": {
+   "playerId": "12506",
+   "name": "Harold Fannin Jr.",
+   "position": "TE",
+   "team": "CLE",
+   "value": 45.2,
+   "seasonPoints": 180.4,
+   "seasonRank": 6,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 10.9,
+    "15": 11,
+    "16": 11.5,
+    "17": 11.8
+   }
+  },
+  "12507": {
+   "playerId": "12507",
+   "name": "Omarion Hampton",
+   "position": "RB",
+   "team": "LAC",
+   "value": 40.4,
+   "seasonPoints": 242.9,
+   "seasonRank": 12,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 12.2,
+    "15": 9.2,
+    "16": 10,
+    "17": 9.1
+   }
+  },
+  "12512": {
+   "playerId": "12512",
+   "name": "Quinshon Judkins",
+   "position": "RB",
+   "team": "CLE",
+   "value": 45.3,
+   "seasonPoints": 196,
+   "seasonRank": 22,
+   "injuryStatus": "Questionable",
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 12.1,
+    "15": 11.1,
+    "16": 9.6,
+    "17": 12.4
+   }
+  },
+  "12514": {
+   "playerId": "12514",
+   "name": "Emeka Egbuka",
+   "position": "WR",
+   "team": "TB",
+   "value": 39.9,
+   "seasonPoints": 224,
+   "seasonRank": 18,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 10.2,
+    "15": 10.6,
+    "16": 10,
+    "17": 9.1
+   }
+  },
+  "12517": {
+   "playerId": "12517",
+   "name": "Colston Loveland",
+   "position": "TE",
+   "team": "CHI",
+   "value": 22.8,
+   "seasonPoints": 215.4,
+   "seasonRank": 3,
+   "injuryStatus": "Out",
+   "stash": true,
+   "bye": 10,
+   "weekly": {
+    "14": 0,
+    "15": 0,
+    "16": 10.9,
+    "17": 11.9
+   }
+  },
+  "12518": {
+   "playerId": "12518",
+   "name": "Tyler Warren",
+   "position": "TE",
+   "team": "IND",
+   "value": 45.8,
+   "seasonPoints": 201.1,
+   "seasonRank": 4,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 10.8,
+    "15": 12.4,
+    "16": 11.8,
+    "17": 10.8
+   }
+  },
+  "12519": {
+   "playerId": "12519",
+   "name": "Luther Burden III",
+   "position": "WR",
+   "team": "CHI",
+   "value": 62.2,
+   "seasonPoints": 209,
+   "seasonRank": 24,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 17,
+    "15": 14.1,
+    "16": 15,
+    "17": 16.2
+   }
+  },
+  "12522": {
+   "playerId": "12522",
+   "name": "Cam Ward",
+   "position": "QB",
+   "team": "TEN",
+   "value": 66.7,
+   "seasonPoints": 227.8,
+   "seasonRank": 25,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 9,
+   "weekly": {
+    "14": 17.6,
+    "15": 17.6,
+    "16": 17.3,
+    "17": 14.2
+   }
+  },
+  "12524": {
+   "playerId": "12524",
+   "name": "Shedeur Sanders",
+   "position": "QB",
+   "team": "CLE",
+   "value": 59.3,
+   "seasonPoints": 97.1,
+   "seasonRank": 33,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 13.8,
+    "15": 14.2,
+    "16": 14.7,
+    "17": 16.6
+   }
+  },
+  "12526": {
+   "playerId": "12526",
+   "name": "Tetairoa McMillan",
+   "position": "WR",
+   "team": "CAR",
+   "value": 59.4,
+   "seasonPoints": 223,
+   "seasonRank": 19,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 5,
+   "weekly": {
+    "14": 15.3,
+    "15": 15.5,
+    "16": 15.2,
+    "17": 13.4
+   }
+  },
+  "12527": {
+   "playerId": "12527",
+   "name": "Ashton Jeanty",
+   "position": "RB",
+   "team": "LV",
+   "value": 57.7,
+   "seasonPoints": 253.2,
+   "seasonRank": 8,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 15.4,
+    "15": 12.9,
+    "16": 15.3,
+    "17": 14.2
+   }
+  },
+  "12533": {
+   "playerId": "12533",
+   "name": "Jacory Croskey-Merritt",
+   "position": "RB",
+   "team": "WAS",
+   "value": 34.9,
+   "seasonPoints": 127.9,
+   "seasonRank": 43,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 8.9,
+    "15": 9.6,
+    "16": 8.3,
+    "17": 8
+   }
+  },
+  "12534": {
+   "playerId": "12534",
+   "name": "Kyle Monangai",
+   "position": "RB",
+   "team": "CHI",
+   "value": 29.4,
+   "seasonPoints": 154.6,
+   "seasonRank": 32,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 7.9,
+    "15": 6.8,
+    "16": 7.2,
+    "17": 7.6
+   }
+  },
+  "12961": {
+   "playerId": "12961",
+   "name": "Ryan Fitzgerald",
+   "position": "K",
+   "team": "CAR",
+   "value": 30.7,
+   "seasonPoints": 36,
+   "seasonRank": 27,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 5,
+   "weekly": {
+    "14": 7.8,
+    "15": 7.7,
+    "16": 8,
+    "17": 7.3
+   }
+  },
+  "13269": {
+   "playerId": "13269",
+   "name": "Fernando Mendoza",
+   "position": "QB",
+   "team": "LV",
+   "value": 69.1,
+   "seasonPoints": 212.2,
+   "seasonRank": 28,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 18.1,
+    "15": 15.1,
+    "16": 16.7,
+    "17": 19.3
+   }
+  },
+  "13276": {
+   "playerId": "13276",
+   "name": "Omar Cooper Jr.",
+   "position": "WR",
+   "team": "NYJ",
+   "value": 41.2,
+   "seasonPoints": 127.1,
+   "seasonRank": 61,
+   "injuryStatus": "Out",
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 10,
+    "15": 11,
+    "16": 10.7,
+    "17": 9.6
+   }
+  },
+  "13279": {
+   "playerId": "13279",
+   "name": "Carnell Tate",
+   "position": "WR",
+   "team": "TEN",
+   "value": 60.5,
+   "seasonPoints": 177.3,
+   "seasonRank": 35,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 9,
+   "weekly": {
+    "14": 15.8,
+    "15": 15,
+    "16": 15.5,
+    "17": 14.3
+   }
+  },
+  "13281": {
+   "playerId": "13281",
+   "name": "Jordyn Tyson",
+   "position": "WR",
+   "team": "NO",
+   "value": 36.5,
+   "seasonPoints": 111,
+   "seasonRank": 67,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 8.6,
+    "15": 8.9,
+    "16": 10,
+    "17": 9.1
+   }
+  },
+  "13285": {
+   "playerId": "13285",
+   "name": "Malachi Fields",
+   "position": "WR",
+   "team": "NYG",
+   "value": 31.7,
+   "seasonPoints": 105.2,
+   "seasonRank": 71,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 6.8,
+    "15": 7.6,
+    "16": 8.5,
+    "17": 8.8
+   }
+  },
+  "13287": {
+   "playerId": "13287",
+   "name": "Jeremiyah Love",
+   "position": "RB",
+   "team": "ARI",
+   "value": 24.7,
+   "seasonPoints": 211.8,
+   "seasonRank": 14,
+   "injuryStatus": "IR",
+   "stash": true,
+   "bye": 14,
+   "weekly": {
+    "14": 0,
+    "15": 7.4,
+    "16": 8.2,
+    "17": 9
+   }
+  },
+  "13294": {
+   "playerId": "13294",
+   "name": "Makai Lemon",
+   "position": "WR",
+   "team": "PHI",
+   "value": 28.8,
+   "seasonPoints": 168.5,
+   "seasonRank": 45,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 7.7,
+    "15": 6.5,
+    "16": 7.3,
+    "17": 7.3
+   }
+  },
+  "13296": {
+   "playerId": "13296",
+   "name": "Caleb Douglas",
+   "position": "WR",
+   "team": "MIA",
+   "value": 44.5,
+   "seasonPoints": 94.8,
+   "seasonRank": 78,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 9.8,
+    "15": 11.4,
+    "16": 12.6,
+    "17": 10.7
+   }
+  },
+  "13298": {
+   "playerId": "13298",
+   "name": "KC Concepcion Jr.",
+   "position": "WR",
+   "team": "CLE",
+   "value": 43.8,
+   "seasonPoints": 156.4,
+   "seasonRank": 53,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 10.5,
+    "15": 10.6,
+    "16": 11.1,
+    "17": 11.6
+   }
+  },
+  "13305": {
+   "playerId": "13305",
+   "name": "Mike Washington Jr.",
+   "position": "RB",
+   "team": "LV",
+   "value": 22.5,
+   "seasonPoints": 97.5,
+   "seasonRank": 46,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 5.7,
+    "15": 5.2,
+    "16": 6.2,
+    "17": 5.5
+   }
+  },
+  "13337": {
+   "playerId": "13337",
+   "name": "Emmett Johnson",
+   "position": "RB",
+   "team": "KC",
+   "value": 29.1,
+   "seasonPoints": 65.2,
+   "seasonRank": 56,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 5,
+   "weekly": {
+    "14": 7.5,
+    "15": 7.4,
+    "16": 6.7,
+    "17": 7.5
+   }
+  },
+  "13345": {
+   "playerId": "13345",
+   "name": "Jonah Coleman",
+   "position": "RB",
+   "team": "DEN",
+   "value": 58,
+   "seasonPoints": 63.9,
+   "seasonRank": 59,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 13.5,
+    "15": 15.9,
+    "16": 13.6,
+    "17": 14.9
+   }
+  },
+  "13346": {
+   "playerId": "13346",
+   "name": "Denzel Boston",
+   "position": "WR",
+   "team": "CLE",
+   "value": 43.1,
+   "seasonPoints": 134.7,
+   "seasonRank": 56,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 10.4,
+    "15": 10.4,
+    "16": 11,
+    "17": 11.3
+   }
+  },
+  "13424": {
+   "playerId": "13424",
+   "name": "Seth McGowan",
+   "position": "RB",
+   "team": "IND",
+   "value": 17.5,
+   "seasonPoints": 36.3,
+   "seasonRank": 77,
+   "injuryStatus": "Out",
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 0,
+    "15": 6.1,
+    "16": 6,
+    "17": 5.5
+   }
+  },
+  "13833": {
+   "playerId": "13833",
+   "name": "Dominic Zvada",
+   "position": "K",
+   "team": "NYG",
+   "value": 30,
+   "seasonPoints": 35.5,
+   "seasonRank": 29,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 6.3,
+    "15": 7.7,
+    "16": 8,
+    "17": 8
+   }
+  },
+  "KC": {
+   "playerId": "KC",
+   "name": "Kansas City Chiefs",
+   "position": "DEF",
+   "team": "KC",
+   "value": 26.7,
+   "seasonPoints": 87,
+   "seasonRank": 12,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 5,
+   "weekly": {
+    "14": 6,
+    "15": 7.5,
+    "16": 5.9,
+    "17": 7.3
+   }
+  },
+  "DEN": {
+   "playerId": "DEN",
+   "name": "Denver Broncos",
+   "position": "DEF",
+   "team": "DEN",
+   "value": 29,
+   "seasonPoints": 96,
+   "seasonRank": 5,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 7.9,
+    "15": 7.2,
+    "16": 6.4,
+    "17": 7.5
+   }
+  },
+  "GB": {
+   "playerId": "GB",
+   "name": "Green Bay Packers",
+   "position": "DEF",
+   "team": "GB",
+   "value": 26.7,
+   "seasonPoints": 86,
+   "seasonRank": 14,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 6,
+    "15": 8.1,
+    "16": 5.9,
+    "17": 6.8
+   }
+  },
+  "PIT": {
+   "playerId": "PIT",
+   "name": "Pittsburgh Steelers",
+   "position": "DEF",
+   "team": "PIT",
+   "value": 26.3,
+   "seasonPoints": 88,
+   "seasonRank": 11,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 9,
+   "weekly": {
+    "14": 5.2,
+    "15": 6.9,
+    "16": 6.8,
+    "17": 7.4
+   }
+  },
+  "TB": {
+   "playerId": "TB",
+   "name": "Tampa Bay Buccaneers",
+   "position": "DEF",
+   "team": "TB",
+   "value": 26.9,
+   "seasonPoints": 81,
+   "seasonRank": 23,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 6.4,
+    "15": 7.3,
+    "16": 6.8,
+    "17": 6.4
+   }
+  },
+  "CHI": {
+   "playerId": "CHI",
+   "name": "Chicago Bears",
+   "position": "DEF",
+   "team": "CHI",
+   "value": 30.5,
+   "seasonPoints": 85,
+   "seasonRank": 17,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 12.4,
+    "15": 5.4,
+    "16": 6.5,
+    "17": 6.2
+   }
+  },
+  "MIN": {
+   "playerId": "MIN",
+   "name": "Minnesota Vikings",
+   "position": "DEF",
+   "team": "MIN",
+   "value": 30.2,
+   "seasonPoints": 92,
+   "seasonRank": 8,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 8.4,
+    "15": 6.8,
+    "16": 7.6,
+    "17": 7.4
+   }
+  },
+  "DET": {
+   "playerId": "DET",
+   "name": "Detroit Lions",
+   "position": "DEF",
+   "team": "DET",
+   "value": 24.8,
+   "seasonPoints": 92,
+   "seasonRank": 7,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 6.8,
+    "15": 5.9,
+    "16": 6.6,
+    "17": 5.6
+   }
+  },
+  "HOU": {
+   "playerId": "HOU",
+   "name": "Houston Texans",
+   "position": "DEF",
+   "team": "HOU",
+   "value": 26.5,
+   "seasonPoints": 104,
+   "seasonRank": 2,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 6.5,
+    "15": 6.1,
+    "16": 7.4,
+    "17": 6.4
+   }
+  },
+  "JAX": {
+   "playerId": "JAX",
+   "name": "Jacksonville Jaguars",
+   "position": "DEF",
+   "team": "JAX",
+   "value": 27.8,
+   "seasonPoints": 91,
+   "seasonRank": 10,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 8.3,
+    "15": 6.5,
+    "16": 6.1,
+    "17": 6.9
+   }
+  },
+  "BUF": {
+   "playerId": "BUF",
+   "name": "Buffalo Bills",
+   "position": "DEF",
+   "team": "BUF",
+   "value": 26,
+   "seasonPoints": 84,
+   "seasonRank": 18,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 7,
+   "weekly": {
+    "14": 6.2,
+    "15": 6,
+    "16": 6.4,
+    "17": 7.5
+   }
+  },
+  "LAR": {
+   "playerId": "LAR",
+   "name": "Los Angeles Rams",
+   "position": "DEF",
+   "team": "LAR",
+   "value": 25.2,
+   "seasonPoints": 106,
+   "seasonRank": 1,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 5.6,
+    "15": 6.4,
+    "16": 6.5,
+    "17": 6.7
+   }
+  },
+  "SEA": {
+   "playerId": "SEA",
+   "name": "Seattle Seahawks",
+   "position": "DEF",
+   "team": "SEA",
+   "value": 29.5,
+   "seasonPoints": 103,
+   "seasonRank": 3,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 8.4,
+    "15": 7.8,
+    "16": 6.4,
+    "17": 6.9
+   }
+  },
+  "CLE": {
+   "playerId": "CLE",
+   "name": "Cleveland Browns",
+   "position": "DEF",
+   "team": "CLE",
+   "value": 29,
+   "seasonPoints": 74,
+   "seasonRank": 27,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 8.3,
+    "15": 6.8,
+    "16": 6.5,
+    "17": 7.3
+   }
+  },
+  "SF": {
+   "playerId": "SF",
+   "name": "San Francisco 49ers",
+   "position": "DEF",
+   "team": "SF",
+   "value": 28.9,
+   "seasonPoints": 84,
+   "seasonRank": 20,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 7.7,
+    "15": 7.6,
+    "16": 5.9,
+    "17": 7.8
+   }
+  },
+  "LV": {
+   "playerId": "LV",
+   "name": "Las Vegas Raiders",
+   "position": "DEF",
+   "team": "LV",
+   "value": 27.8,
+   "seasonPoints": 65,
+   "seasonRank": 30,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 7.9,
+    "15": 6.3,
+    "16": 6.7,
+    "17": 6.9
+   }
+  },
+  "BAL": {
+   "playerId": "BAL",
+   "name": "Baltimore Ravens",
+   "position": "DEF",
+   "team": "BAL",
+   "value": 26.7,
+   "seasonPoints": 95,
+   "seasonRank": 6,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 7.7,
+    "15": 6.5,
+    "16": 7.3,
+    "17": 5.2
+   }
+  },
+  "ATL": {
+   "playerId": "ATL",
+   "name": "Atlanta Falcons",
+   "position": "DEF",
+   "team": "ATL",
+   "value": 26.7,
+   "seasonPoints": 83,
+   "seasonRank": 21,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 7.4,
+    "15": 6.3,
+    "16": 6.4,
+    "17": 6.7
+   }
+  },
+  "CIN": {
+   "playerId": "CIN",
+   "name": "Cincinnati Bengals",
+   "position": "DEF",
+   "team": "CIN",
+   "value": 25.9,
+   "seasonPoints": 79,
+   "seasonRank": 24,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 6,
+   "weekly": {
+    "14": 5.6,
+    "15": 6.3,
+    "16": 7.1,
+    "17": 6.9
+   }
+  },
+  "CAR": {
+   "playerId": "CAR",
+   "name": "Carolina Panthers",
+   "position": "DEF",
+   "team": "CAR",
+   "value": 25.5,
+   "seasonPoints": 81,
+   "seasonRank": 22,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 5,
+   "weekly": {
+    "14": 7.9,
+    "15": 5.3,
+    "16": 6.2,
+    "17": 6.1
+   }
+  },
+  "NO": {
+   "playerId": "NO",
+   "name": "New Orleans Saints",
+   "position": "DEF",
+   "team": "NO",
+   "value": 25.3,
+   "seasonPoints": 77,
+   "seasonRank": 25,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 8,
+   "weekly": {
+    "14": 5.8,
+    "15": 6,
+    "16": 7.3,
+    "17": 6.3
+   }
+  },
+  "NYJ": {
+   "playerId": "NYJ",
+   "name": "New York Jets",
+   "position": "DEF",
+   "team": "NYJ",
+   "value": 25,
+   "seasonPoints": 64,
+   "seasonRank": 31,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 13,
+   "weekly": {
+    "14": 6,
+    "15": 6.9,
+    "16": 6.5,
+    "17": 5.6
+   }
+  },
+  "PHI": {
+   "playerId": "PHI",
+   "name": "Philadelphia Eagles",
+   "position": "DEF",
+   "team": "PHI",
+   "value": 24.6,
+   "seasonPoints": 98,
+   "seasonRank": 4,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 10,
+   "weekly": {
+    "14": 7.8,
+    "15": 6.1,
+    "16": 5.9,
+    "17": 4.9
+   }
+  },
+  "NE": {
+   "playerId": "NE",
+   "name": "New England Patriots",
+   "position": "DEF",
+   "team": "NE",
+   "value": 24,
+   "seasonPoints": 92,
+   "seasonRank": 9,
+   "injuryStatus": null,
+   "stash": false,
+   "bye": 11,
+   "weekly": {
+    "14": 5.7,
+    "15": 5.5,
+    "16": 6.2,
+    "17": 6.6
+   }
+  }
+ }
+}

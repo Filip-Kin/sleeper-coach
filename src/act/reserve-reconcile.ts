@@ -70,7 +70,7 @@
 
 import { config } from "../config.ts";
 import { sleeper } from "../sleeper/client.ts";
-import { staleReserve, gamesInProgress, irEligible, RESERVE_LOCKED_RE, type Settings } from "../sleeper/rules.ts";
+import { staleReserve, gamesInProgress, irEligible, kickoffLockedNames, RESERVE_LOCKED_RE, type Settings } from "../sleeper/rules.ts";
 import type { League, NflState } from "../sleeper/types.ts";
 import type { RosterView } from "../analysis/roster-view.ts";
 import { activeCapacity, keptStarters } from "../analysis/roster-fit.ts";
@@ -87,7 +87,7 @@ import { railsWithPendingDrops, pendingClaimPlayers, claimsToCancel, NO_PENDING,
 export { claimsToCancel, type HeldClaim } from "./pending-claims.ts";
 import { DropIntentStore, decideIntent } from "./drop-intent.ts";
 import { DropRefused } from "../league/drop-ledger.ts";
-import { noteCancelRefused } from "../league/claim-lock.ts";
+import { noteCancelRefused, stashRefusals } from "../league/claim-lock.ts";
 import { freezeState } from "../killswitch.ts";
 import { logEvent } from "../log.ts";
 import { sendAlert } from "../alert.ts";
@@ -104,7 +104,13 @@ export interface ReserveDecision {
    *  release: he is himself the least valuable body, so he is dropped instead.
    *  stuck: the rails allow no cut.
    *  hold: the cut (`drop`) is right but not yet due: it waits for his
-   *  final injury report (`holdUntil`); nothing is written. */
+   *  final injury report (`holdUntil`); nothing is written. Also, when the
+   *  men who could take the seat are locked by their own kickoff
+   *  (`stashLocked`) AND the returning man has no game left this week
+   *  (`returnerKickoff`): no drop, no `holdUntil`, looked at again in an
+   *  hour. A cut is for the season and waiting to the week's end costs a
+   *  man with no game left nothing; with his game still ahead the
+   *  final-report rule decides as before. */
   action: "activate" | "release" | "stuck" | "hold";
   /** The forced drop that makes room, when the active roster is full and
    *  nobody can be stashed. For "release" this is the IR player himself.
@@ -147,6 +153,16 @@ export function planReserveActivation(args: {
    *  forcedCutNotBefore: the man's final injury report). Null or absent: no
    *  hold. `holdWhy` names a hold that is not the report (schedule unread). */
   cutNotBefore?: number | null; now?: number; holdWhy?: string;
+  /** Names Sleeper will not move to IR now: his own game this week has
+   *  kicked off (rules.ts reserveLockedAtKickoff), or it refused the move
+   *  (claim-lock.ts noteStashRefused). They are not stash candidates. Absent
+   *  or null: none known. */
+  stashLocked?: ReadonlySet<string> | null;
+  /** The returning man's team kickoff this week: a number, or null when his
+   *  team has no game this week. The kickoff-lock hold applies only when he
+   *  has no game left to play (null, or a kickoff at or before `now`). Absent
+   *  (schedule unread): no kickoff-lock hold, the final-report rule decides. */
+  returnerKickoff?: number | null;
 }): ReserveDecision[] {
   const { view, settings, cap, railRoster, cfg } = args;
   const rails = args.rails ?? DEFAULT_RAILS;
@@ -183,10 +199,27 @@ export function planReserveActivation(args: {
   const eligible = (st: string | null | undefined): boolean => irEligible(st, settings);
   const parked = new Set(full.filter((p) => eligible(p.injuryStatus)).map((p) => p.name.toLowerCase()));
   const playingStarters = (args.keep ?? []).filter((n) => !parked.has(n.toLowerCase()));
-  const stashable = stashCandidates({ roster: full, irEligible: eligible, currentStarters: playingStarters }, { rails })[0];
+  const stashLocked = args.stashLocked ?? null;
+  const stashable = stashCandidates({ roster: full, irEligible: eligible, currentStarters: playingStarters, stashLocked }, { rails })[0];
   if (stashable?.playerId) {
     const stash = { playerId: stashable.playerId, name: stashable.name, injuryStatus: stashable.injuryStatus ?? null };
     return [{ ...base, action: "activate", drop: null, stash, reserveAfter: [...reserveAfter, stash.playerId], cancel, reason: `${e.name} is ${status}, not IR-eligible; the active roster is full and ${stash.name} (${stash.injuryStatus ?? "injured"}) qualifies for injured reserve, so he takes the seat and nobody is cut${note}` }];
+  }
+  // A man who qualifies for IR but for his own kickoff (rules.ts
+  // reserveLockedAtKickoff: Sleeper takes him when the week is complete) is
+  // not a reason to cut anybody once the returning man has no game left this
+  // week (his team has kicked off, or has none): a cut is for the season, the
+  // lock ends with the week, and waiting costs him nothing, so the decision
+  // waits and is read again in an hour. While his own game is still ahead
+  // nothing changes: the final-report hold and then the forced cut below make
+  // the roster legal for his game, as nobody can be stashed. Mon 2026-12-07,
+  // Daniels: WAS had played Sunday.
+  const returnerDone = args.returnerKickoff !== undefined && (args.returnerKickoff === null || args.returnerKickoff <= (args.now ?? Date.now()));
+  const lockedButQualifying = returnerDone && stashLocked?.size ? stashCandidates({ roster: full, irEligible: eligible, currentStarters: playingStarters, stashLocked: null }, { rails }).filter((p) => stashLocked.has(p.name)) : [];
+  if (lockedButQualifying.length) {
+    const who = lockedButQualifying.map((p) => `${p.name} (${p.injuryStatus ?? "injured"})`).join(", ");
+    const many = lockedButQualifying.length > 1;
+    return [{ ...base, action: "hold", drop: null, stash: null, cancel: [], reason: `${e.name} is ${status}, not IR-eligible; the active roster is full and ${who} ${many ? "qualify" : "qualifies"} for injured reserve, but ${many ? "their games" : "his game"} this week ${many ? "have" : "has"} kicked off and Sleeper takes ${many ? "them" : "him"} when the week is complete; a cut is for the season, so it waits` }];
   }
   const keep = keptStarters(args.keep ?? [], full, args.canFill ?? (() => false));
   // The IR player as a cut candidate, valued like everyone else.
@@ -348,6 +381,11 @@ export interface ReserveIo {
   dropPlayers(gql: Gql, playerIds: string[], via: string): Promise<unknown>;
   updateReserve(gql: Gql, reserve: string[]): Promise<string[]>;
   cancelWaiverClaim(gql: Gql, transactionId: string, leg: number): Promise<string>;
+  /** Sleeper's refusals of a move to IR as locked in this season and week
+   *  (claim-lock.ts), as player ids. Only the waiver run's single-man stash
+   *  write notes one; this write is two moves in one and a refusal cannot be
+   *  pinned on the stash man. */
+  stashRefusals(season: string, week: number): string[];
   freezeState: typeof freezeState;
   logEvent: typeof logEvent;
   sendAlert(title: string, message: string): Promise<void>;
@@ -365,6 +403,7 @@ const LIVE_IO: ReserveIo = {
   dropPlayers: (gql, playerIds, via) => dropPlayers(gql, playerIds, config.rosterId, config.leagueId, via),
   updateReserve: (gql, reserve) => updateReserve(gql, reserve, config.rosterId, config.leagueId),
   cancelWaiverClaim: (gql, transactionId, leg) => cancelWaiverClaim(gql, transactionId, leg),
+  stashRefusals,
   freezeState,
   logEvent,
   sendAlert: (title, message) => sendAlert(title, message),
@@ -473,7 +512,14 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
   const hold = schedule ? forcedCutNotBefore(first.team, schedule) : null;
   const cutNotBefore = schedule ? hold?.until ?? null : now + HOUR;
   const holdWhy = schedule ? undefined : "this week's schedule could not be read, so when his final report is due is unknown";
-  const plan = planReserveActivation({ view, settings: league.settings, cap, railRoster, cfg, rails, keep, heldClaims, canFill, cutNotBefore, now, holdWhy })[0];
+  // The men whose own kickoff this week locks them out of IR (rules.ts
+  // reserveLockedAtKickoff), from the slate read above (unreadable: nobody),
+  // and the ones Sleeper already refused this NFL week. Named as the rail
+  // roster spells them.
+  const season = state.season || config.season;
+  const stashLocked = kickoffLockedNames(view.active.map((a) => ({ name: nameOf.get(a.playerId) ?? a.name, team: a.team })), schedule, now);
+  for (const id of io.stashRefusals(season, week)) { const n = nameOf.get(id); if (n) stashLocked.add(n); }
+  const plan = planReserveActivation({ view, settings: league.settings, cap, railRoster, cfg, rails, keep, heldClaims, canFill, cutNotBefore, now, holdWhy, stashLocked, returnerKickoff: schedule ? hold?.kickoff ?? null : undefined })[0];
   if (!plan) return null;
 
   const intents = deps.intents ?? new DropIntentStore();

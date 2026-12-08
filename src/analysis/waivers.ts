@@ -223,6 +223,12 @@ export interface RosterState {
    *  Absent: nothing waits for a read; a designation on the newcomer still
    *  holds the move (pure unit tests, callers with no reads). */
   healthRead?: boolean;
+  /** Names of our men Sleeper will not move to injured reserve now: his own
+   *  game this week has kicked off (sleeper/rules.ts reserveLockedAtKickoff)
+   *  or the write was refused (league/claim-lock.ts noteStashRefused). The
+   *  "ir-stash" path never goes through one of them (stashCandidates). Absent
+   *  or null: none known, as when the schedule could not be read. */
+  stashLocked?: ReadonlySet<string> | null;
 }
 
 /** This week's locks on our own roster, by name. `slots` is the lineup on
@@ -649,7 +655,7 @@ function evalPaths(incoming: AvailablePlayer, state: RosterState, cfg: WaiverCon
   // stash who is merely Questionable is not IR-eligible, and Sleeper
   // refused exactly that write on 2026-09-22. Longest absence first
   // (stashCandidates), never a current starter.
-  const stashable = stashCandidates(state, cfg)[0];
+  const stashable = stashCandidates({ ...state, stashLocked: state.stashLocked ?? null }, cfg)[0];
   if (state.openIrSlots > 0 && stashable) {
     const active = state.roster.filter((p) => p.name !== stashable.name);
     const f = forecast(active, [...(state.reserve ?? []), stashable]);
@@ -688,15 +694,20 @@ function defaultIrEligible(status?: string | null): boolean {
  *  misses. A one-week hamstring flips to Questionable by Thursday, the
  *  roster is then invalid and every lineup write is refused until the
  *  activation (reserve-reconcile.ts), which the week's games lock; the
- *  seat is worth most when its man stays away. */
-export function stashCandidates(state: Pick<RosterState, "roster" | "irEligible" | "currentStarters">, cfg: Pick<WaiverConfig, "rails">): RailPlayer[] {
+ *  seat is worth most when its man stays away.
+ *
+ *  `stashLocked` is required, so no caller can forget it: the men Sleeper
+ *  will not move to IR this week (his game has kicked off, or the write was
+ *  refused) are not candidates. Mon 2026-12-07 the plan was "add Charbonnet,
+ *  stash Jayden Daniels" and WAS had played Sunday. `null` = none known. */
+export function stashCandidates(state: Pick<RosterState, "roster" | "irEligible" | "currentStarters"> & { stashLocked: ReadonlySet<string> | null }, cfg: Pick<WaiverConfig, "rails">): RailPlayer[] {
   const irEligible = state.irEligible ?? defaultIrEligible;
   const starters = new Set((state.currentStarters ?? []).map((n) => n.toLowerCase()));
   const never = new Set((cfg.rails.neverDrop ?? []).map((n) => n.toLowerCase()));
   const long = (p: RailPlayer): number => (LONG_ABSENCE.has((p.injuryStatus ?? "").toUpperCase()) ? 0 : 1);
   const left = (p: RailPlayer): number => ((p.seasonPoints ?? 0) > 0 ? p.points / p.seasonPoints! : 1);
   return state.roster
-    .filter((p) => !p.claimAdd && irEligible(p.injuryStatus) && !never.has(p.name.toLowerCase()) && !starters.has(p.name.toLowerCase()))
+    .filter((p) => !p.claimAdd && irEligible(p.injuryStatus) && !never.has(p.name.toLowerCase()) && !starters.has(p.name.toLowerCase()) && !state.stashLocked?.has(p.name))
     .sort((a, b) => long(a) - long(b) || Number(b.returnsBeforePlayoffs ?? false) - Number(a.returnsBeforePlayoffs ?? false) || left(a) - left(b) || b.points - a.points);
 }
 
@@ -1388,11 +1399,12 @@ export function irOpportunities(
   openIrSlots: number,
   irEligible: (status?: string | null) => boolean = defaultIrEligible,
   currentStarters: string[] = [],
+  stashLocked: ReadonlySet<string> | null,
 ): IrOpportunity[] {
   if (openIrSlots <= 0) return [];
   // Eligibility is the league's flags only. A stash who is Questionable is not
   // eligible however much we want to keep him; Sleeper refuses the write.
-  const eligible = stashCandidates({ roster, irEligible, currentStarters }, { rails: DEFAULT_RAILS });
+  const eligible = stashCandidates({ roster, irEligible, currentStarters, stashLocked }, { rails: DEFAULT_RAILS });
   return eligible.slice(0, openIrSlots).map((p) => ({
     name: p.name,
     position: p.position,

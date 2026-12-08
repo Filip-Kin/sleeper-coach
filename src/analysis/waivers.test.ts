@@ -192,19 +192,19 @@ const ourLeagueIr = (s?: string | null): boolean => ["IR", "OUT", "SUS", "COV", 
 // A stricter league that does NOT allow OUT onto reserve.
 const noOutIr = (s?: string | null): boolean => ["IR", "PUP", "SUS", "COV"].includes((s ?? "").trim().toUpperCase());
 
-const irOur = irOpportunities(irRoster, 2, ourLeagueIr);
+const irOur = irOpportunities(irRoster, 2, ourLeagueIr, [], null);
 t("IR detection stashes the injured-returns player first", irOur[0]?.name === "Hurt Stash" && irOur[0]?.isStash === true, JSON.stringify(irOur.map((o) => o.name)));
 // Longest expected absence first (2026-10-06): the two on NFL IR before the
 // game-day Out, so with three slots he is third.
-t("IR detection includes an OUT player when the league allows OUT onto IR", irOpportunities(irRoster, 3, ourLeagueIr).some((o) => o.name === "Ruled Out"), JSON.stringify(irOur.map((o) => o.name)));
+t("IR detection includes an OUT player when the league allows OUT onto IR", irOpportunities(irRoster, 3, ourLeagueIr, [], null).some((o) => o.name === "Ruled Out"), JSON.stringify(irOur.map((o) => o.name)));
 t("IR detection ranks a game-day Out behind a player the NFL has parked", irOur.every((o) => o.name !== "Ruled Out"), JSON.stringify(irOur.map((o) => o.name)));
 t("IR detection caps at the number of free IR slots", irOur.length === 2, String(irOur.length));
 
-const irNoOut = irOpportunities(irRoster, 2, noOutIr);
+const irNoOut = irOpportunities(irRoster, 2, noOutIr, [], null);
 t("an OUT player is NOT an IR opportunity when the league forbids OUT onto IR", !irNoOut.some((o) => o.name === "Ruled Out"), JSON.stringify(irNoOut.map((o) => o.name)));
 t("the always-eligible IR player still surfaces under the stricter league", irNoOut.some((o) => o.name === "On IR"), JSON.stringify(irNoOut.map((o) => o.name)));
 
-t("no free IR slots means no IR opportunities", irOpportunities(irRoster, 0, ourLeagueIr).length === 0);
+t("no free IR slots means no IR opportunities", irOpportunities(irRoster, 0, ourLeagueIr, [], null).length === 0);
 
 
 // --- reacting to a drop -----------------------------------------------------

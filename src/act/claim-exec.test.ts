@@ -56,6 +56,15 @@ describe("filing a claim", () => {
     expect(r.status).toBe("held");
     expect(calls.some((c) => c.startsWith("submit"))).toBe(false);
   });
+  test("a stash refused for his own kickoff: held; the re-planned claim (a drop) takes its own look and files", async () => {
+    // 2026-12-07: the stash of Daniels was refused; waiver-run notes him, plans again and files what the plan now says, through confirmed.
+    const { d, calls } = deps({ stash: async (name) => { calls.push(`stash ${name}`); return false; } });
+    expect((await fileClaim(stashClaim, d)).status).toBe("held");
+    expect(calls).toEqual(["ready?", "confirmed claim Star Receiver stash Travis Etienne", "stash Travis Etienne"]);
+    const next = deps();
+    expect((await fileClaim(dropClaim, next.d)).status).toBe("filed");
+    expect(next.calls).toEqual(["confirmed claim Star Receiver Josh Downs", "submit Star Receiver Josh Downs"]);
+  });
   test("a stash path that names nobody is held, never filed", async () => {
     const { d, calls } = deps();
     const r = await fileClaim({ ...stashClaim, irStash: null }, d);

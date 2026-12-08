@@ -59,7 +59,7 @@ describe("the morning of 2026-10-06: two IR slots free, Etienne and Dowdle on th
     expect(LEAGUE.waiverPositions?.[String(LEAGUE.ourRosterId)]).toBe(LEAGUE.rosters.length);
   });
   test("the stash order is longest absence first: Etienne (NFL IR), then Dowdle, then Smith (both Out, Dowdle has less of his season left)", () => {
-    expect(stashCandidates(morning, DEFAULT_WAIVERS).map((p) => p.name)).toEqual(["Travis Etienne", "Rico Dowdle", "DeVonta Smith"]);
+    expect(stashCandidates({ ...morning, stashLocked: null }, DEFAULT_WAIVERS).map((p) => p.name)).toEqual(["Travis Etienne", "Rico Dowdle", "DeVonta Smith"]);
   });
   test("RJ Harvey is claimed by parking Etienne, and Croskey-Merritt stays: he is the one who goes when Etienne returns, the same cut the direct path names", () => {
     const m = planOne(onWaivers("RJ Harvey"), morning, DEFAULT_WAIVERS);

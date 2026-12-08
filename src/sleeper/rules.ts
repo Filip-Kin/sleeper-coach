@@ -59,14 +59,69 @@ export function gamesInProgress<G extends { status: string; startTime?: number }
   return games.filter((g) => !gameOff(g.status) && g.status !== "pre_game" && g.status !== "complete"
     && (now === undefined || !(Number(g.startTime) > 0) || now < Number(g.startTime) + MAX_GAME_MS));
 }
-/** Sleeper refuses roster_update_reserve while a game is in progress ("must
- *  wait until this week's games are complete"), and only then: between two
- *  games of the same week it takes the write (activations logged Thu 10-15
- *  13:51 before that night's game, Sat 11-14 16:41 between Thursday's and
- *  Sunday's). A refusal is over when the game in progress is, not when the
- *  week is. */
+/** The slate is idle by the clock as well as by status: the list is not
+ *  empty and no real game has a kickoff in (now - MAX_GAME_MS, now + 10 min].
+ *  The feed's status lags the field (a game kicked off five minutes ago can
+ *  still read "pre_game"), so a refusal as locked is about the man, and may
+ *  be stored for the week, only when no game could be in progress by its
+ *  kickoff time either. A row the feed shows as off (gameOff) is no game. */
+export function slateIdleByClock(games: readonly { startTime?: number; status?: string }[], now: number): boolean {
+  if (!games.length) return false;
+  return !games.some((g) => !gameOff(g.status) && Number(g.startTime) > 0 && Number(g.startTime) > now - MAX_GAME_MS && Number(g.startTime) <= now + 10 * 60_000);
+}
+/** The slate-wide lock on every reserve write. Sleeper refuses
+ *  roster_update_reserve while a game is in progress ("must wait until this
+ *  week's games are complete"), and between two games of the same week it
+ *  takes the write (activations logged Thu 10-15 13:51 before that night's
+ *  game, Sat 11-14 16:41 between Thursday's and Sunday's). A refusal of this
+ *  kind is over when the game in progress is, not when the week is. It was
+ *  learned from activations (IR to active) and still gates every reserve
+ *  write. It is NOT the whole rule for the direction TO reserve: a man whose
+ *  own game has kicked off is refused after the slate is idle too
+ *  (reserveLockedAtKickoff below). `reserveWritable` answers the slate lock
+ *  only. */
 export function reserveWritable(games: { status: string }[]): boolean {
   return gamesInProgress(games).length === 0;
+}
+/** The second, separate lock, for the direction TO reserve: a man whose own
+ *  team's game this week has kicked off cannot be moved to injured reserve
+ *  until the NFL week rolls over, whatever the slate is doing. Mon 12-07 15:16
+ *  ET the engine planned "add Charbonnet, stash Jayden Daniels" with no game
+ *  in progress (Sunday's slate complete, Monday's at 20:15) and Sleeper
+ *  refused: WAS had played Sunday 13:00, and Daniels was hurt in it. The
+ *  stash was accepted by hand Tue 12-08 09:22, in week 14. Every stash the
+ *  bot has written was before its man's kickoff that week: DeVonta Smith
+ *  Fri 10-09 (PHI Sun), Hurts Thu 10-15 (before Thursday's game), Smith Sat
+ *  11-14 (before Sunday), McConkey Mon 11-16 13:13 (LAC at BAL Mon 20:15),
+ *  Walker Fri 11-20 (SEA bye), Dike Sat 12-05 (before Sunday).
+ *
+ *  `games` is the schedule of the NFL week as it is now, so the lock lifts
+ *  when the week does. A team with no game this week is not locked (Walker
+ *  went on IR on a bye). The test is the team's kickoff, not "he played a
+ *  snap": a man Out all week after his team's game has no case yet, and the
+ *  kickoff fails closed. A row the feed shows as off (gameOff) is no game.
+ *  The write-time refusal (league/claim-lock.ts noteStashRefused) is the last
+ *  word when this is wrong about a man. */
+export function reserveLockedAtKickoff(
+  team: string | null | undefined,
+  games: readonly { away: string; home: string; startTime: number; status?: string }[],
+  now: number,
+): boolean {
+  if (!team) return false;
+  return games.some((g) => (g.away === team || g.home === team) && !gameOff(g.status) && g.startTime > 0 && g.startTime <= now);
+}
+/** The names among `men` that reserveLockedAtKickoff locks. With no schedule
+ *  (`games` null: unreadable) nobody is locked by kickoff: a stash path wrongly
+ *  missing would become a season cut, and the refused write decides. */
+export function kickoffLockedNames(
+  men: readonly { name: string; team?: string | null }[],
+  games: readonly { away: string; home: string; startTime: number; status?: string }[] | null,
+  now: number,
+): Set<string> {
+  const out = new Set<string>();
+  if (!games) return out;
+  for (const m of men) if (reserveLockedAtKickoff(m.team, games, now)) out.add(m.name);
+  return out;
 }
 export const RESERVE_LOCKED_RE = /games are complete/i;
 export const RESERVE_INELIGIBLE_RE = /no longer IR eligible/i;

@@ -38,12 +38,12 @@ import { recordValues, priorValues, type PriorValues } from "../analysis/value-h
 import { bestLineup } from "../analysis/trade.ts";
 import { loadWeekFacts } from "../analysis/week-projections.ts";
 import { weekLineupGain, weekLockOf, stashCandidates, LONG_ABSENCE } from "../analysis/waivers.ts";
-import { irEligible, staleReserve } from "../sleeper/rules.ts";
+import { irEligible, staleReserve, kickoffLockedNames } from "../sleeper/rules.ts";
 import { byeWeek } from "../data/byes.ts";
 import { healthHold, type Health } from "../analysis/health.ts";
 import { loadHealthReads, readHealth, healthOf } from "../data/health-read.ts";
 import { logEvent } from "../log.ts";
-import { noteCancelRefused } from "../league/claim-lock.ts";
+import { noteCancelRefused, stashRefusals } from "../league/claim-lock.ts";
 import { pendingClaimPlayers, claimsToCancel, railsWithPendingDrops, heldReason, claimDropsOf, NO_PENDING, type HeldClaim } from "./pending-claims.ts";
 
 const args = process.argv.slice(2);
@@ -139,10 +139,26 @@ const isCovered = (p: PlayerValue): boolean => covered.some((c) => c.playerId ==
 // week (a starter whose own tag qualifies for IR is benched by the guard as
 // soon as writes are legal, so he counts as a bench man), not a pending
 // claim's drop; longest absence first.
-const stashable = stashCandidates(
-  { roster: rail, irEligible: (st) => irEligible(st, league.settings), currentStarters: rail.filter((p) => starters.has(p.playerId!) && !irEligible(p.injuryStatus, league.settings)).map((p) => p.name) },
+//
+// Minus the men Sleeper will not move to IR now (rules.ts
+// reserveLockedAtKickoff: his own game this week has kicked off, which lifts
+// when the week is complete; or it refused him this week, claim-lock.ts).
+// The schedule unreadable: nobody is locked by kickoff.
+const slateNow = await weekSchedule(state.season || config.season, week).catch(() => null);
+const stashLockedNames = kickoffLockedNames(rail.map((p) => ({ name: p.name, team: values.get(p.playerId ?? "")?.team })), slateNow, Date.now());
+const kickoffLocked = new Set(stashLockedNames);
+const refusedIds = new Set(stashRefusals(state.season || config.season, week));
+for (const p of rail) if (p.playerId && refusedIds.has(p.playerId)) stashLockedNames.add(p.name);
+const stashLockWhy = (n: string): string => kickoffLocked.has(n)
+  ? `${n}'s game this week has kicked off: Sleeper will not move him to IR until the week is complete`
+  : `Sleeper refused ${n}'s move to IR this week: it will not take him until the week is complete`;
+const stashPool = (stashLocked: ReadonlySet<string> | null) => stashCandidates(
+  { roster: rail, irEligible: (st) => irEligible(st, league.settings), currentStarters: rail.filter((p) => starters.has(p.playerId!) && !irEligible(p.injuryStatus, league.settings)).map((p) => p.name), stashLocked },
   { rails: heldRails },
 );
+const stashable = stashPool(stashLockedNames);
+// Men who would be stashable but for the lock alone.
+const lockedButQualifying = stashLockedNames.size ? stashPool(null).filter((p) => stashLockedNames.has(p.name)) : [];
 const tradeGiveOf = (id: string) => pending.tradeGives.find((g) => g.playerId === id);
 console.log(`\nWeek ${week}. Active ${view.active.length}/${league.roster_positions.length}, IR ${view.reserve.map((e) => e.name).join(", ") || "empty"}. Pending claims: +${pending.adds.length} / -${claimDropsOf(pending).length}. Trade legs held: ${pending.tradeGives.length}.`);
 console.log("\nOUR ROSTER (live values; * = starts this week; cut order among legal cuts shown)");
@@ -338,7 +354,11 @@ switch (cmd) {
         // engine would make. A man it would not stash needs the reason in writing.
         if (!view.activeIds.has(stash.playerId)) { console.error(`${stash.name} is not on our active roster`); process.exit(2); }
         if (!irEligible(stash.injuryStatus, league.settings)) { console.error(`${stash.name} is ${stash.injuryStatus ?? "healthy"}: not IR-eligible in this league`); process.exit(2); }
-        if (!stashable.some((p) => p.playerId === stash.playerId)) {
+        if (stashLockedNames.has(stash.name)) {
+          console.error(`\n${stashLockWhy(stash.name)}.`);
+          if (!OVERRIDE) { console.error("refusing without --override \"<reason>\""); process.exit(2); }
+          console.error(`override given: ${OVERRIDE}`);
+        } else if (!stashable.some((p) => p.playerId === stash.playerId)) {
           console.error(`\n${stash.name} is IR-eligible but the engine would not stash him (a starter this week, a pending claim's drop, a live trade's leg, or never-drop). ${seatBy}.`);
           if (!OVERRIDE) { console.error("refusing without --override \"<reason>\""); process.exit(2); }
           console.error(`override given: ${OVERRIDE}`);
@@ -349,6 +369,17 @@ switch (cmd) {
       } else {
         if (stashable.length && !OVERRIDE) { console.error(`\na cut is not needed: ${seatBy}. --override to cut ${drop!.name} anyway.`); process.exit(2); }
         if (stashable.length) console.error(`override given: ${OVERRIDE}`);
+        // The engine holds here (reserve-reconcile.ts planReserveActivation): the only men who qualify for IR are locked out by their own kickoff.
+        // Only when the man coming off IR has no game left this week (his team has kicked off or has none); with his game ahead the final-report hold below decides. The schedule unread: no refusal.
+        const returnerTeam = view.reserve.find((e) => e.playerId === target.playerId)?.team ?? null;
+        const returnerKickoff = slateNow ? forcedCutNotBefore(returnerTeam, slateNow)?.kickoff ?? null : undefined;
+        const returnerDone = returnerKickoff !== undefined && (returnerKickoff === null || returnerKickoff <= Date.now());
+        if (!stashable.length && lockedButQualifying.length && returnerDone) {
+          const many = lockedButQualifying.length > 1;
+          console.error(`\n${lockedButQualifying.map((p) => `${p.name} (${p.injuryStatus ?? "injured"})`).join(", ")} ${many ? "qualify" : "qualifies"} for injured reserve, but ${many ? "their games" : "his game"} this week ${many ? "have" : "has"} kicked off and Sleeper takes ${many ? "them" : "him"} when the week is complete; the engine holds and cuts nobody.`);
+          if (!OVERRIDE) { console.error("refusing without --override \"<reason>\""); process.exit(2); }
+          console.error(`override given: ${OVERRIDE}`);
+        }
         checkCut(drop!);
         // The engine's hold (reserve-hold.ts, 2026-10-14): a forced cut is
         // not made before the man's final injury report. A hand cut ahead
@@ -392,6 +423,11 @@ switch (cmd) {
   case "stash": {
     if (!view.activeIds.has(target.playerId)) { console.error("not on our active roster"); process.exit(2); }
     if (!irEligible(target.injuryStatus, league.settings)) { console.error(`${target.injuryStatus ?? "healthy"} is not IR-eligible in this league`); process.exit(2); }
+    if (stashLockedNames.has(target.name)) {
+      console.error(`\n${stashLockWhy(target.name)}.`);
+      if (!OVERRIDE) { console.error("refusing without --override \"<reason>\""); process.exit(2); }
+      console.error(`override given: ${OVERRIDE}`);
+    }
     if (view.reserve.length >= (league.settings.reserve_slots ?? 0)) {
       const stale = staleReserve(view, league.settings).map((e) => e.name);
       console.error(`IR is full (${view.reserve.map((e) => e.name).join(", ")})${stale.length ? `; ${stale.join(", ")} must come off` : ""}. To put him in for a man coming off IR, one write: activate "<name>" --stash "${target.name}"`);

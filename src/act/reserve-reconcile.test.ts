@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { buildRosterView } from "../analysis/roster-view.ts";
 import { DEFAULT_FAIRNESS } from "../analysis/trade-fair.ts";
 import { DEFAULT_RAILS } from "../analysis/rails.ts";
-import { planReserveActivation, claimsToCancel, ReserveDeferrals, LOCK_RETRY_MS, type HeldClaim } from "./reserve-reconcile.ts";
+import { planReserveActivation, claimsToCancel, ReserveDeferrals, LOCK_RETRY_MS, reconcileReserve, resetReserveState, type HeldClaim, type ReserveIo } from "./reserve-reconcile.ts";
+import { DropIntentStore } from "./drop-intent.ts";
+import { NO_PENDING } from "./pending-claims.ts";
+import { RESERVE_LOCKED_RE } from "../sleeper/rules.ts";
+import type { ScheduleGame } from "../sleeper/graphql.ts";
+import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import type { Roster, League } from "../sleeper/types.ts";
 import type { RailPlayer } from "../analysis/rails.ts";
 
@@ -186,6 +192,101 @@ describe("a bench player who qualifies for IR takes the returning man's seat (20
   });
 });
 
+// 2026-12-07: Sleeper refuses a move TO IR for a man whose own game this week
+// has kicked off (Daniels, WAS played Sunday), whatever the slate is doing.
+// The reconciler planned "activate A, stash B" in one reserve write and, with
+// B the only man who qualifies, the alternative is a cut for the season over
+// a lock that ends with the week: it holds.
+describe("a bench man locked by his own kickoff is not the stash, and no cut is made for it (2026-12-07)", () => {
+  const withStatus = (rail: RailPlayer[], status: Record<string, string>): RailPlayer[] => rail.map((p) => (p.playerId! in status ? { ...p, injuryStatus: status[p.playerId!] } : p));
+  test("the only IR-eligible bench man is locked: hold, nobody cut, nobody stashed, no holdUntil", () => {
+    const { view, rail } = fixture(16, "Questionable");
+    const plan = planReserveActivation({ view, settings: S, cap: 16, railRoster: withStatus(rail, { rb5: "Out" }), cfg, stashLocked: new Set(["P rb5"]), returnerKickoff: null, now: 0 })[0]!;
+    expect(plan.action).toBe("hold");
+    expect(plan.drop).toBeNull();
+    expect(plan.stash).toBeNull();
+    expect(plan.holdUntil).toBeUndefined();
+    expect(plan.cancel).toEqual([]);
+    expect(plan.reason).toContain("P rb5");
+    expect(plan.reason).toContain("kicked off");
+    expect(plan.reason).toContain("when the week is complete");
+    expect(plan.reason).toContain("a cut is for the season");
+  });
+  test("the hold reason reads right for one man and for several", () => {
+    const { view, rail } = fixture(16, "Questionable");
+    const one = planReserveActivation({ view, settings: S, cap: 16, railRoster: withStatus(rail, { rb5: "Out" }), cfg, stashLocked: new Set(["P rb5"]), returnerKickoff: null })[0]!;
+    expect(one.reason).toContain("qualifies for injured reserve, but his game this week has kicked off and Sleeper takes him");
+    const two = planReserveActivation({ view, settings: S, cap: 16, railRoster: withStatus(rail, { rb5: "Out", wr6: "Out" }), cfg, stashLocked: new Set(["P rb5", "P wr6"]), returnerKickoff: null })[0]!;
+    expect(two.action).toBe("hold");
+    expect(two.reason).toContain("qualify for injured reserve, but their games this week have kicked off and Sleeper takes them");
+  });
+  describe("the hold is bounded by the returning man's own game", () => {
+    const NOW = 1_000_000;
+    const locked = { stashLocked: new Set(["P rb5"]), now: NOW };
+    test("his game still ahead, final report passed: the forced cut as before the change", () => {
+      const { view, rail } = fixture(16, "Questionable");
+      const plan = planReserveActivation({ view, settings: S, cap: 16, railRoster: withStatus(rail, { rb5: "Out" }), cfg, ...locked, returnerKickoff: NOW + 3_600_000, cutNotBefore: NOW - 1 })[0]!;
+      expect(plan.action).toBe("activate");
+      expect(plan.drop).not.toBeNull();
+      expect(plan.stash).toBeNull();
+    });
+    test("his game still ahead, final report not yet: the existing final-report hold, with the cut and holdUntil", () => {
+      const { view, rail } = fixture(16, "Questionable");
+      const plan = planReserveActivation({ view, settings: S, cap: 16, railRoster: withStatus(rail, { rb5: "Out" }), cfg, ...locked, returnerKickoff: NOW + 3_600_000, cutNotBefore: NOW + 1_800_000 })[0]!;
+      expect(plan.action).toBe("hold");
+      expect(plan.drop).not.toBeNull();
+      expect(plan.holdUntil).toBe(NOW + 1_800_000);
+    });
+    test("his game has kicked off: the new hold, no cut, no holdUntil", () => {
+      const { view, rail } = fixture(16, "Questionable");
+      const plan = planReserveActivation({ view, settings: S, cap: 16, railRoster: withStatus(rail, { rb5: "Out" }), cfg, ...locked, returnerKickoff: NOW - 1, cutNotBefore: NOW + 1_800_000 })[0]!;
+      expect(plan.action).toBe("hold");
+      expect(plan.drop).toBeNull();
+      expect(plan.holdUntil).toBeUndefined();
+    });
+    test("his team is on bye: the new hold", () => {
+      const { view, rail } = fixture(16, "Questionable");
+      const plan = planReserveActivation({ view, settings: S, cap: 16, railRoster: withStatus(rail, { rb5: "Out" }), cfg, ...locked, returnerKickoff: null })[0]!;
+      expect(plan.action).toBe("hold");
+      expect(plan.drop).toBeNull();
+    });
+    test("kickoff not supplied (schedule unread): no kickoff-lock hold", () => {
+      const { view, rail } = fixture(16, "Questionable");
+      const plan = planReserveActivation({ view, settings: S, cap: 16, railRoster: withStatus(rail, { rb5: "Out" }), cfg, ...locked })[0]!;
+      expect(plan.action).toBe("activate");
+      expect(plan.drop).not.toBeNull();
+    });
+  });
+  test("a second eligible man who is not locked is the stash", () => {
+    const { view, rail } = fixture(16, "Questionable");
+    const plan = planReserveActivation({ view, settings: S, cap: 16, railRoster: withStatus(rail, { rb5: "Out", wr6: "Out" }), cfg, stashLocked: new Set(["P rb5"]) })[0]!;
+    expect(plan.action).toBe("activate");
+    expect(plan.stash?.playerId).toBe("wr6");
+    expect(plan.drop).toBeNull();
+  });
+  test("locked set absent or null: behaviour unchanged (the Out man is stashed)", () => {
+    const { view, rail } = fixture(16, "Questionable");
+    const r = withStatus(rail, { rb5: "Out" });
+    expect(planReserveActivation({ view, settings: S, cap: 16, railRoster: r, cfg })[0]!.stash?.playerId).toBe("rb5");
+    expect(planReserveActivation({ view, settings: S, cap: 16, railRoster: r, cfg, stashLocked: null })[0]!.stash?.playerId).toBe("rb5");
+    expect(planReserveActivation({ view, settings: S, cap: 16, railRoster: r, cfg, stashLocked: new Set() })[0]!.stash?.playerId).toBe("rb5");
+  });
+  test("a locked man who does not qualify for IR changes nothing: the forced cut as before", () => {
+    const { view, rail } = fixture(16, "Questionable");
+    const plan = planReserveActivation({ view, settings: S, cap: 16, railRoster: rail, cfg, stashLocked: new Set(["P rb5"]) })[0]!;
+    expect(plan.action).toBe("activate");
+    expect(plan.drop).not.toBeNull();
+    expect(plan.stash).toBeNull();
+  });
+  test("a free seat needs neither a stash nor a hold, locked man or not", () => {
+    const { view, rail } = fixture(15, "Questionable");
+    const plan = planReserveActivation({ view, settings: S, cap: 16, railRoster: withStatus(rail, { rb5: "Out" }), cfg, stashLocked: new Set(["P rb5"]) })[0]!;
+    expect(plan.action).toBe("activate");
+    expect(plan.drop).toBeNull();
+    expect(plan.stash).toBeNull();
+  });
+});
+
 // 2026-10-07, 03:07 ET: fourteen active, two on IR, two no-drop claims pending,
 // Dowdle flips Out -> Questionable eight minutes before the waiver run. The
 // old rule counted the held seats as taken and recorded "drop Croskey-Merritt
@@ -236,5 +337,71 @@ describe("a seat held for a pending no-drop claim is still a seat for the return
     expect(claimsToCancel([], 0)).toEqual([]);
     // A self-financing claim (a drop named) holds no seat and is never cancelled.
     expect(claimsToCancel([claim("swap", 10, 0)], 0)).toEqual([]);
+  });
+});
+
+// The pass itself (reconcileReserve) over injected reads and writes, 2026-12-07:
+// sixteen active, a man stale on IR, one bench man Out who is the only
+// stash. All of our men are on HOU in this fixture, so one game decides every
+// kickoff.
+describe("reconcileReserve and the kickoff lock on a stash (2026-12-07)", () => {
+  const M = 60_000;
+  const T0 = Date.UTC(2026, 11, 7, 16, 0);
+  const LOCK_MSG = "graphql roster_update_reserve: Sorry, you must wait until this week's games are complete to move this player to IR.";
+  const STORE = `${tmpdir()}/sleeper-coach-test/stash-kickoff-reconcile-${process.pid}.json`;
+  function setup(game: Pick<ScheduleGame, "startTime" | "status"> & Partial<Pick<ScheduleGame, "away" | "home">>, refusedIds: string[] = []) {
+    resetReserveState();
+    rmSync(STORE, { force: true });
+    const { view, rail } = fixture(16, "Questionable");
+    const railOut = rail.map((p) => (p.playerId === "rb5" ? { ...p, injuryStatus: "Out" } : p));
+    const log = { writes: [] as string[][], events: [] as string[], refused: [...refusedIds] };
+    const io: ReserveIo = {
+      league: async () => ({ settings: S, roster_positions: ["QB", "RB", "RB", "WR", "WR", "TE", "FLEX", "FLEX", "K", "DEF", "BN", "BN", "BN", "BN", "BN", "BN"], scoring_settings: {} }) as Awaited<ReturnType<ReserveIo["league"]>>,
+      rosterView: async () => view,
+      nflState: async () => ({ week: 13, season: "2026" }),
+      weekSchedule: async () => [{ gameId: "g", away: "HOU", home: "DAL", ...game }],
+      snapshot: async () => ({ ourRosterId: 3, rosterOf: new Map([[3, railOut]]), playerById: new Map() }),
+      scheduleContext: async () => ({ upcomingWeeks: [13, 14, 15, 16], remainingWeeks: 4, headToHeadRemaining: 1 }),
+      currentStarters: async () => [],
+      pendingClaimPlayers: async () => NO_PENDING,
+      loadStartableThisWeek: async () => () => false,
+      dropPlayers: async () => { throw new Error("nobody is cut in this test"); },
+      updateReserve: async (_gql, reserve) => { log.writes.push(reserve); throw new Error(LOCK_MSG); },
+      cancelWaiverClaim: async () => { throw new Error("no claim"); },
+      stashRefusals: () => log.refused,
+      freezeState: () => ({ frozen: false, reason: "" }),
+      logEvent: (_a, type) => { log.events.push(type); },
+      sendAlert: async () => {},
+    };
+    const look = (now: number) => reconcileReserve({ gql: async () => ({}), tokenReady: async () => true, now, intents: new DropIntentStore(STORE), io });
+    return { log, look };
+  }
+  test("his game has kicked off (complete, nothing in progress): the pass holds, writes nothing, cuts nobody", async () => {
+    const { log, look } = setup({ startTime: T0 - 3 * 3_600_000, status: "complete" });
+    expect(RESERVE_LOCKED_RE.test(LOCK_MSG)).toBe(true);
+    const plan = await look(T0);
+    expect(plan?.action).toBe("hold");
+    expect(plan?.drop).toBeNull();
+    expect(log.writes).toEqual([]);
+    expect(log.events).toContain("ir-activate-held");
+    // Looked at again within the hour, not every poll.
+    expect(await look(T0 + 30 * M)).toBeNull();
+    expect((await look(T0 + 61 * M))?.action).toBe("hold");
+  });
+  test("a persisted refusal with his own game still ahead: no kickoff-lock hold; the final-report hold (cut named, holdUntil) as before", async () => {
+    const { log, look } = setup({ startTime: T0 + 72 * 3_600_000, status: "pre_game" }, ["rb5"]); // Thu 11:00 ET: the final report is Wed 18:00 ET
+    const plan = await look(T0);
+    expect(plan?.action).toBe("hold");
+    expect(plan?.drop).not.toBeNull();
+    expect(plan?.holdUntil).toBeGreaterThan(T0);
+    expect(log.writes).toEqual([]);
+  });
+  test("a persisted refusal and his game kicked off: the new hold, nobody cut", async () => {
+    const { log, look } = setup({ startTime: T0 - 3_600_000, status: "complete" }, ["rb5"]);
+    const plan = await look(T0);
+    expect(plan?.action).toBe("hold");
+    expect(plan?.drop).toBeNull();
+    expect(plan?.holdUntil).toBeUndefined();
+    expect(log.writes).toEqual([]);
   });
 });

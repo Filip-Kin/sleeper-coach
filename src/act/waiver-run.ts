@@ -47,11 +47,11 @@ import { loadHealthReads, readHealth, healthOf, type HealthAsk, type HealthRead 
 import { assertWritesAllowed, freezeState, failureExitCode } from "../killswitch.ts";
 import { logEvent } from "../log.ts";
 import { sendAlert } from "../alert.ts";
-import { irEligible as ruleIrEligible, legsToScan, RESERVE_LOCKED_RE, reserveWritable, staleReserve } from "../sleeper/rules.ts";
+import { irEligible as ruleIrEligible, legsToScan, RESERVE_LOCKED_RE, reserveWritable, staleReserve, kickoffLockedNames, slateIdleByClock } from "../sleeper/rules.ts";
 import { overlayRosterStatus } from "./lineup-guard.ts";
 import { pendingClaimPlayers, withoutPendingAdds, railsWithPendingDrops, claimDropsOf, NO_PENDING } from "./pending-claims.ts";
 import { droppedAtFromTransactions, waiverStateNow, recentWaiverInstants, nextWaiverRunAt } from "./waiver-status.ts";
-import { claimLockedUntil, lockClaim, CLAIM_LOCKED_RE } from "../league/claim-lock.ts";
+import { claimLockedUntil, lockClaim, CLAIM_LOCKED_RE, noteStashRefused, stashRefusals } from "../league/claim-lock.ts";
 import { fileClaim, moveCost } from "./claim-exec.ts";
 import { weekGames } from "../blog/auto.ts";
 
@@ -358,6 +358,15 @@ async function main(): Promise<void> {
     const base: RailPlayer = v ? toRail(v, { priorPoints: priorOf(e.playerId) }) : { playerId: e.playerId, name: e.name, position: e.position, points: 0, priorPoints: priorOf(e.playerId) };
     return { ...base, name: e.name, position: e.position, onIr: true, injuryStatus: e.injuryStatus ?? base.injuryStatus, bye: byeWeek(e.team) ?? undefined };
   });
+  // The men Sleeper will not move to IR now (rules.ts reserveLockedAtKickoff):
+  // his own game this week has kicked off, from this week's schedule (read for
+  // the NFL week as it is now; unreadable: nobody is locked by it and the
+  // write decides), plus the men it already refused this NFL week (claim-lock.ts
+  // noteStashRefused). One set for the run: a refused write adds to it.
+  const nflWeek = state.week || week;
+  const stashLockedNames = kickoffLockedNames(roster.map((p) => ({ name: p.name, team: teamOf(p) })), scheduleKnown ? thisWeekGames : null, nowMs);
+  for (const id of stashRefusals(season, nflWeek)) { const n = nameOf.get(id); if (n) stashLockedNames.add(n); }
+  if (stashLockedNames.size) console.log(`  no IR move this week for ${[...stashLockedNames].join(", ")}: his game has kicked off, or Sleeper refused it`);
   const rosterState: RosterState = {
     roster,
     reserve,
@@ -382,6 +391,7 @@ async function main(): Promise<void> {
     canFill,
     prior: prior ? { day: prior.day, weeksLeft: prior.weeksLeft } : null,
     healthRead: true,
+    stashLocked: stashLockedNames,
   };
 
   // Look ahead for a crowded STARTER bye we still have time to relieve (the
@@ -389,7 +399,7 @@ async function main(): Promise<void> {
   // ranking so a relieving add edges ahead of an equal one that ignores it.
   const byeCrunch = upcomingByeCrunch(roster, slots, week, waiverCfg);
   const crowdedByes = crowdedByeWeeks(byeCrunch);
-  const irOpps = irOpportunities(roster, openIrSlots, irEligible, currentStarters);
+  const irOpps = irOpportunities(roster, openIrSlots, irEligible, currentStarters, stashLockedNames);
 
   let moves = planWaivers(available, rosterState, waiverCfg, crowdedByes);
   // One round: read the newcomers whose move waits only for a read (at most
@@ -428,6 +438,12 @@ async function main(): Promise<void> {
     rosterState.reserve = next.state.reserve;
     rosterState.openIrSlots = next.state.openIrSlots;
     rosterState.openBenchSlots = next.state.openBenchSlots;
+    replan();
+  };
+  // The plan again over the roster as it stands: after a move landed
+  // (applyLanded), or after Sleeper refused a stash and the man was added to
+  // stashLockedNames, which the planner reads through rosterState.stashLocked.
+  const replan = (): void => {
     moves = planWaivers(available, rosterState, waiverCfg, crowdedByes);
     plainClaim = bestClaim(moves);
     claimPlan = claimAfterFreeAdds(available, rosterState, waiverCfg, crowdedByes);
@@ -760,12 +776,18 @@ async function main(): Promise<void> {
   // after this move" on 2026-09-19: the planner had picked the path, but
   // nothing ever performed it, and the alert told Filip to do it by hand.
   // Sleeper's lock refusal ("wait until this week's games are complete")
-  // applies to every candidate equally, so it ends IR moves for this run:
-  // trying it once per candidate produced five failures and five alerts in
-  // one second. Any OTHER refusal is about that one player (R3), so the next
-  // best candidate gets one try.
-  const stashRanked = stashCandidates({ roster, irEligible, currentStarters }, waiverCfg).map((p) => p.name);
+  // with a game in progress applies to every candidate equally, so it ends IR
+  // moves for this run: trying it once per candidate produced five failures
+  // and five alerts in one second. The same words with no game in progress
+  // are about that one man (his own game has kicked off, rules.ts
+  // reserveLockedAtKickoff, Daniels 2026-12-07): he is noted for the week and
+  // the run plans again without him. Any OTHER refusal is about that one
+  // player (R3), so the next best candidate gets one try.
+  const stashRanked = stashCandidates({ roster, irEligible, currentStarters, stashLocked: stashLockedNames }, waiverCfg).map((p) => p.name);
   let stashLocked = false;
+  // The man whose move to IR Sleeper refused as locked with no game in
+  // progress, until a caller has planned again without him.
+  let stashRefusedLocked: string | null = null;
   const stashRefusedNames = new Set<string>();
   let retried = false;
   const stashOnce = async (name: string): Promise<boolean> => {
@@ -785,10 +807,15 @@ async function main(): Promise<void> {
   // not a refused write logged as a failure. A failed read is not a lock:
   // the write decides.
   let lockChecked = false;
+  // The slate was read and showed no game in progress, by status and by the
+  // clock (rules.ts slateIdleByClock; startTime is ms, as Date.now): a
+  // refusal as locked is then about the man, not the slate.
+  let slateIdle = false;
   const reserveOpen = async (): Promise<boolean> => {
     if (!lockChecked) {
       lockChecked = true;
-      const games = await weekGames(week).catch(() => []);
+      const games = await weekGames(nflWeek).catch(() => []); // the NFL week as it is now, not the --week planning week
+      slateIdle = reserveWritable(games) && slateIdleByClock(games, Date.now());
       if (games.length && !reserveWritable(games)) {
         stashLocked = true;
         console.log("  IR is locked while this week's games are in progress; IR moves wait for a later run");
@@ -828,22 +855,35 @@ async function main(): Promise<void> {
   // confirmed him by name).
   const stashToIr = async (name: string, allowNext = true): Promise<boolean> => {
     if (!(await reserveOpen())) return false;
-    if (stashLocked || stashRefusedNames.has(name)) return false;
+    if (stashLocked || stashRefusedNames.has(name) || stashLockedNames.has(name)) return false;
     try {
       return await stashOnce(name);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      if (RESERVE_LOCKED_RE.test(msg) && slateIdle) {
+        // Routine, not an incident: no game is in progress, so Sleeper is
+        // refusing this man (his own game has kicked off; it lifts when the
+        // NFL week rolls over). Note it for the week, and the caller plans
+        // again over the same roster without him (replan). Once per man.
+        console.error(`  could not move ${name} to IR: ${msg}`);
+        noteStashRefused(resolve(name), season, nflWeek, msg, Date.now());
+        stashLockedNames.add(name);
+        stashRefusedLocked = name;
+        logEvent("coach", "ir-stash-locked", `Sleeper refused ${name}'s move to IR as locked with no game in progress; his game this week has kicked off, so no IR move for him until the week is complete. The run plans again without him.`, { week, nflWeek, leagueId, player: name, error: msg });
+        return false;
+      }
       console.error(`  could not move ${name} to IR: ${msg}`);
       logEvent("coach", "ir-stash-failed", `Could not move ${name} to IR: ${msg}`, { week, leagueId, player: name });
       if (RESERVE_LOCKED_RE.test(msg)) {
-        // Routine, not an incident: the lock ends with the game in progress
-        // (rules.ts reserveWritable), and the next run after it will do it.
+        // A game is in progress, or the slate could not be read: the lock
+        // ends with the game (rules.ts reserveWritable), and a later run
+        // plans it again.
         stashLocked = true;
         return false;
       }
       stashRefusedNames.add(name);
       if (live) await sendAlert("IR move failed", `Week ${week}: ${name} could not be moved to IR. ${msg}`);
-      const next = stashRanked.find((n) => n !== name && !stashRefusedNames.has(n));
+      const next = stashRanked.find((n) => n !== name && !stashRefusedNames.has(n) && !stashLockedNames.has(n));
       if (allowNext && next && !retried) {
         retried = true;
         console.log(`  trying the next IR candidate: ${next}`);
@@ -865,7 +905,18 @@ async function main(): Promise<void> {
     try {
       if (m.dropPath === "ir-stash" && m.irStash && !(await stashToIr(m.irStash))) {
         // No slot was freed, so the add cannot land. Not an error: a failed
-        // IR move is not a failed waiver run.
+        // IR move is not a failed waiver run. When Sleeper refused this one
+        // man, the plan has other paths: plan again without him (he is out of
+        // the stash candidates now) and carry on with the best move, which
+        // takes its own two looks. Each man is refused once a run, so this
+        // ends; the round is not spent.
+        if (stashRefusedLocked) {
+          console.log(`  ${m.irStash} cannot go to IR (his game has kicked off); planning again without him`);
+          stashRefusedLocked = null;
+          replan();
+          round--;
+          continue;
+        }
         break;
       }
       let res: { transactionId: string; status: string };
@@ -954,9 +1005,20 @@ async function main(): Promise<void> {
         undoStash: () => undoStash(`the claim for ${cur.add} was refused`),
       });
       if (out.status === "held") {
-        const why = stashLocked ? "IR is locked while a game is in progress" : `${cur.irStash ?? "nobody"} could not be moved to IR`;
+        const refused = stashRefusedLocked;
+        const why = stashLocked ? "IR is locked while a game is in progress"
+          : refused ? `${refused}'s game this week has kicked off, so Sleeper will not move him to IR until the week is complete`
+          : `${cur.irStash ?? "nobody"} could not be moved to IR`;
         console.log(`  claim ${cur.add}: not filed (${why})`);
-        logEvent("coach", "waiver-claim-held", `Claim for ${cur.add} not filed: ${why}. The next waiver run plans it again.`, { week, leagueId, add: cur.add, stash: cur.irStash });
+        logEvent("coach", "waiver-claim-held", `Claim for ${cur.add} not filed: ${why}. ${refused ? "The run plans the claim again without him." : "The next waiver run plans it again."}`, { week, leagueId, add: cur.add, stash: cur.irStash });
+        if (refused) {
+          // The claim is planned again over the same roster without him; the
+          // new best claim takes its own two looks.
+          stashRefusedLocked = null;
+          replan();
+          round--;
+          continue;
+        }
         break;
       } else if (out.status === "filed") {
         const cost = cur.drop ? ` (dropping ${cur.drop})` : cur.irStash ? ` (${cur.irStash} moved to IR, no drop)` : "";

@@ -1,0 +1,105 @@
+{
+ "capturedAt": "2026-12-08T14:29:32.258Z",
+ "season": "2026",
+ "week": 13,
+ "games": [
+  {
+   "gameId": "202611301",
+   "away": "PHI",
+   "home": "ARI",
+   "startTime": 1796591100000,
+   "status": "complete"
+  },
+  {
+   "gameId": "202611302",
+   "away": "DET",
+   "home": "ATL",
+   "startTime": 1796580000000,
+   "status": "complete"
+  },
+  {
+   "gameId": "202611306",
+   "away": "JAX",
+   "home": "CHI",
+   "startTime": 1796580000000,
+   "status": "complete"
+  },
+  {
+   "gameId": "202611308",
+   "away": "CIN",
+   "home": "CLE",
+   "startTime": 1796580000000,
+   "status": "complete"
+  },
+  {
+   "gameId": "202611310",
+   "away": "MIA",
+   "home": "DEN",
+   "startTime": 1796591100000,
+   "status": "complete"
+  },
+  {
+   "gameId": "202611320",
+   "away": "CAR",
+   "home": "MIN",
+   "startTime": 1796592300000,
+   "status": "complete"
+  },
+  {
+   "gameId": "202611321",
+   "away": "BUF",
+   "home": "NE",
+   "startTime": 1796592300000,
+   "status": "complete"
+  },
+  {
+   "gameId": "202611322",
+   "away": "GB",
+   "home": "NO",
+   "startTime": 1796580000000,
+   "status": "complete"
+  },
+  {
+   "gameId": "202611323",
+   "away": "SF",
+   "home": "NYG",
+   "startTime": 1796580000000,
+   "status": "complete"
+  },
+  {
+   "gameId": "202611328",
+   "away": "HOU",
+   "home": "PIT",
+   "startTime": 1796606400000,
+   "status": "complete"
+  },
+  {
+   "gameId": "202611330",
+   "away": "DAL",
+   "home": "SEA",
+   "startTime": 1796692500000,
+   "status": "complete"
+  },
+  {
+   "gameId": "202611332",
+   "away": "KC",
+   "home": "LAR",
+   "startTime": 1796346900000,
+   "status": "complete"
+  },
+  {
+   "gameId": "202611333",
+   "away": "LAC",
+   "home": "TB",
+   "startTime": 1796580000000,
+   "status": "complete"
+  },
+  {
+   "gameId": "202611334",
+   "away": "WAS",
+   "home": "TEN",
+   "startTime": 1796580000000,
+   "status": "complete"
+  }
+ ]
+}

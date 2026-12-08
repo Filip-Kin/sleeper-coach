@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { DB_PATH } from "../paths.ts";
-import { lockClaim, claimLockedUntil, claimLocks, resetClaimLocksForTests, CLAIM_LOCKED_RE, noteCancelRefused, cancelRefusals, cancelRefusedFor, CANCEL_REFUSED_FOR_MS } from "./claim-lock.ts";
+import { lockClaim, claimLockedUntil, claimLocks, resetClaimLocksForTests, CLAIM_LOCKED_RE, noteCancelRefused, cancelRefusals, cancelRefusedFor, CANCEL_REFUSED_FOR_MS, noteStashRefused, stashRefusals } from "./claim-lock.ts";
 
 beforeEach(() => { resetClaimLocksForTests(); try { rmSync(DB_PATH); } catch { /* fresh */ } });
 
@@ -54,5 +54,31 @@ describe("a cancel Sleeper refused as past its time is a known seatless claim fo
   test("any other failure is not recorded: that claim stays a fault", () => {
     expect(noteCancelRefused("1428119853583077376", ["4993"], "graphql cancel_waiver_claim: fetch failed", AT)).toBe(false);
     expect(cancelRefusals(AT + 1)).toEqual([]);
+  });
+});
+
+describe("Sleeper refused a man's move to IR as locked: held for that NFL week (2026-12-07)", () => {
+  const MSG = "graphql roster_update_reserve: Sorry, you must wait until this week's games are complete to move this player to IR.";
+  const AT = Date.UTC(2026, 11, 7, 20, 16); // Mon 15:16 ET, Daniels
+  test("nothing noted reads as none", () => {
+    expect(stashRefusals("2026", 13)).toEqual([]);
+  });
+  test("held in the week it was noted in, for that man only", () => {
+    noteStashRefused("11643", "2026", 13, MSG, AT);
+    expect(stashRefusals("2026", 13)).toEqual(["11643"]);
+    expect(stashRefusals("2026", 13)).not.toContain("4017");
+  });
+  test("the week rolled: Tuesday's week 14 holds nothing (the hand stash was taken Tue 09:22)", () => {
+    noteStashRefused("11643", "2026", 13, MSG, AT);
+    expect(stashRefusals("2026", 14)).toEqual([]);
+  });
+  test("another season's week 13 is not this one's", () => {
+    noteStashRefused("11643", "2026", 13, MSG, AT);
+    expect(stashRefusals("2027", 13)).toEqual([]);
+  });
+  test("noted twice is one row", () => {
+    noteStashRefused("11643", "2026", 13, MSG, AT);
+    noteStashRefused("11643", "2026", 13, MSG, AT + 60_000);
+    expect(stashRefusals("2026", 13)).toEqual(["11643"]);
   });
 });

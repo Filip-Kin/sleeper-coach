@@ -95,7 +95,7 @@ describe("every engine cut path plans around the legs", () => {
     expect(names(two)).toContain("Khalil Shakir");
   });
   test("the IR seat: a leg is never the stash either", () => {
-    const stashes = stashCandidates({ roster, irEligible: (s) => ["IR", "PUP", "OUT", "SUS", "COV"].includes((s ?? "").toUpperCase()), currentStarters: starters }, { rails });
+    const stashes = stashCandidates({ roster, irEligible: (s) => ["IR", "PUP", "OUT", "SUS", "COV"].includes((s ?? "").toUpperCase()), currentStarters: starters, stashLocked: null }, { rails });
     for (const s of stashes) expect(LEGS).not.toContain(s.name);
     expect(names(stashes)).toEqual(expect.arrayContaining(["Mike Evans", "DeVonta Smith"]));
   });
