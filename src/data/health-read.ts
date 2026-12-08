@@ -180,6 +180,27 @@ export function healthOf(read: HealthRead | undefined, liveStatus: string | null
   const practice = read.practice === "full" ? "full practice, " : read.practice === "none" ? "no practice held yet, " : "";
   return { state: "clear", why: `${practice}no injury reported (${read.reportDate})` };
 }
+/** The men a claim-filing run asks a second time: on waivers (a claim), whose
+ *  move still waits for a read after the first round (`needsHealth`), with no
+ *  usable health on them, in plan order, at most `limit`. A read that came
+ *  back usable is never asked again. Tue 2026-12-08 09:18 Charbonnet's read
+ *  came back "unknown (low confidence)" and the next, a minute later, was
+ *  clear: one unusable read on the claim run drops a claim for the week. */
+export function claimsStillUnread(
+  moves: readonly { add: string; needsHealth?: boolean }[],
+  available: readonly { name: string; playerId?: string; onWaivers: boolean; health?: Health }[],
+  limit = 3,
+): string[] {
+  const ids: string[] = [];
+  for (const m of moves) {
+    if (!m.needsHealth) continue;
+    const man = available.find((p) => p.name === m.add);
+    if (!man?.playerId || !man.onWaivers || man.health !== undefined || ids.includes(man.playerId)) continue;
+    ids.push(man.playerId);
+    if (ids.length >= limit) break;
+  }
+  return ids;
+}
 // #endregion
 
 // #region io

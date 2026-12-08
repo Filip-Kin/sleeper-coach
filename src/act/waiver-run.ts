@@ -43,7 +43,7 @@ import {
 import type { RailPlayer } from "../analysis/rails.ts";
 import { byeWeek } from "../data/byes.ts";
 import { healthHold } from "../analysis/health.ts";
-import { loadHealthReads, readHealth, healthOf, type HealthAsk, type HealthRead } from "../data/health-read.ts";
+import { loadHealthReads, readHealth, healthOf, claimsStillUnread, type HealthAsk, type HealthRead } from "../data/health-read.ts";
 import { assertWritesAllowed, freezeState, failureExitCode } from "../killswitch.ts";
 import { logEvent } from "../log.ts";
 import { sendAlert } from "../alert.ts";
@@ -406,18 +406,40 @@ async function main(): Promise<void> {
   // three, in plan order), then plan again. Shadow runs read too: the read
   // is cached, so the live run and the 30-minute confirm reuse it. A man
   // still unread stays a wait.
-  const toRead = moves.filter((m) => m.needsHealth).slice(0, 3);
-  const readIds = toRead.map((m) => available.find((p) => p.name === m.add)?.playerId).filter((id): id is string => !!id && unrosteredById.has(id));
-  if (readIds.length) {
-    const fresh = await readWithin(readIds.map(askFor));
+  const readRound = async (ids: string[], again: boolean): Promise<void> => {
+    const fresh = await readWithin(ids.map(askFor));
     Object.assign(healthFile.reads, fresh ?? {});
-    for (const id of readIds) {
+    for (const id of ids) {
       const h = healthFor(id);
       const man = available.find((p) => p.playerId === id)!;
       man.health = h;
-      console.log(`  health read: ${man.name}: ${h ? `${h.state} (${h.why})` : fresh === null ? "unread (no time left in this run)" : "unread"}`);
+      console.log(`  health read${again ? " (asked again)" : ""}: ${man.name}: ${h ? `${h.state} (${h.why})` : fresh === null ? "unread (no time left in this run)" : "unread"}`);
     }
     moves = planWaivers(available, rosterState, waiverCfg, crowdedByes);
+  };
+  const toRead = moves.filter((m) => m.needsHealth).slice(0, 3);
+  const readIds = toRead.map((m) => available.find((p) => p.name === m.add)?.playerId).filter((id): id is string => !!id && unrosteredById.has(id));
+  if (readIds.length) await readRound(readIds, false);
+  // A run that files claims asks ONE more time for a man on waivers whose
+  // read came back unusable (a low-confidence read is stored and decides
+  // nothing; the ask itself is not cached, so this is a real ask), inside
+  // the same time budget (readWithin). A claim cannot wait past the clear.
+  // Only a run that can file: a shadow or adds-only run, or a confirm look,
+  // does not double the research calls.
+  if (live && doClaims) {
+    const again = claimsStillUnread(moves, available).filter((id) => unrosteredById.has(id));
+    if (again.length) await readRound(again, true);
+  }
+  // A claim not filed for want of a read is said once per man, live runs
+  // only, so the watcher sees it (a shadow run is a look).
+  if (live && doClaims) {
+    for (const id of claimsStillUnread(moves, available)) {
+      const man = available.find((p) => p.playerId === id)!;
+      const r = healthFile.reads[id];
+      const said = r ? `unknown (${r.confidence} confidence, practice ${r.practice}, report ${r.reportDate})` : "unread";
+      console.log(`  claim ${man.name}: not filed, his health read is ${said}`);
+      logEvent("coach", "waiver-claim-unread", `Claim for ${man.name} not filed: his health read is ${said} after a second ask. The next run asks again.`, { week, leagueId, add: man.name, read: said });
+    }
   }
   // The claim is planned on the roster as the plan's free adds leave it
   // (claimAfterFreeAdds); the plain plan's claim is kept for the report.

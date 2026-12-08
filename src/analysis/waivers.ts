@@ -842,6 +842,26 @@ export function planOne(
   const swapBar = cfg.benchSwapMarginPerWeek * weeks;
   // Who leaves later because of this seat, the newcomer himself aside.
   const laterCost = (best.returnCuts ?? []).filter((c) => c !== incoming.name);
+  // A bench swap is a deferred swap when the seat costs a man, today (a drop)
+  // or later: a stash whose return cuts him, or an open seat whose man on IR
+  // returns and cuts him. The free add's reading, wide: no priority is at
+  // stake. Tue 2026-12-08 the same Charbonnet claim was "worth a priority
+  // burn" through a stash of Daniels and "do NOT claim" once the stash was
+  // done, the roster economics unchanged; the claim's own, stricter reading
+  // (`claimSwap`) follows.
+  const deferredSwap = drop !== null || path === "ir-stash" || laterCost.length > 0;
+  // The CLAIM reads a later cost more strictly: a claim burns waiver priority,
+  // the free add costs none, so a later cost may promote a claim only when it
+  // is a cut the forecast really makes of the very man the newcomer is
+  // measured against, with no seat left for the return. The path is the open
+  // bench slot, it is the last open seat (a second seat takes the return and
+  // nobody is ever cut), and `against` is on the active roster and is the man
+  // the return cuts. Three phantoms the wider reading let through (2026-12-08
+  // review): two open seats; a man on reserve worth nothing, who is the
+  // return cut himself; a zero-value receiver on reserve while the newcomer
+  // is measured against a back. The stash path and a drop are real costs as
+  // before. A claim through a no-drop seat files on its first look: a claim
+  // writes no cut, and the day, season and health checks bind it.
   const claimSwapBar = cfg.benchClaimMarginPerWeek * weeks;
   // Both in total and per game played (lineupDelta): a bye still to come is
   // not an upgrade.
@@ -910,6 +930,8 @@ export function planOne(
   // man the lineup number depends on), and on the defect's own quantity:
   // the newcomer's season points against his, by the swap's per-week bar.
   const againstPlayer = against ? state.roster.find((p) => p.name === against) ?? null : null;
+  const laterSwap = path === "bench-slot" && state.openBenchSlots <= 1 && !!againstPlayer && laterCost.includes(againstPlayer.name);
+  const claimSwap = drop !== null || path === "ir-stash" || laterSwap;
   const heldCut = !!againstPlayer && !SWAP_POSITIONS.has(againstPlayer.position) && gameDayOut(againstPlayer);
   const heldCutLineup = heldCut && (against === drop || laterCost.includes(against!));
   const unstable = held || heldCut;
@@ -981,7 +1003,7 @@ export function planOne(
   const cutGapWhy = (cutNeeds: number): string => `on the season projection he is ${seasonGain >= 0 ? "+" : ""}${seasonGain} against ${against} (needs ${cutNeeds}/week over the season)`;
   const seasonLineupText = `${seasonLineupGain >= 0 ? "+" : ""}${seasonLineupGain}`;
   // A seat whose later cut is the first-shed man is a deferred swap too.
-  const benchUpgrade = benchable && (drop !== null || path === "ir-stash" || laterCost.length > 0) && benchGain >= swapBar && benchPerGame >= cfg.benchSwapMarginPerWeek && stableSwap;
+  const benchUpgrade = benchable && deferredSwap && benchGain >= swapBar && benchPerGame >= cfg.benchSwapMarginPerWeek && stableSwap;
   const byeCredit = byeCreditFor(incoming, droppedPlayer, crowdedByes, cfg);
   const byeNote =
     byeCredit > 0 ? " [plays through a crowded upcoming bye]" : byeCredit < 0 ? " [on a crowded upcoming bye]" : "";
@@ -1088,7 +1110,7 @@ export function planOne(
     return skip(`no add improves the lineup without weakening it (best option ${describe(best)} nets ${gain} ROS)`);
   }
 
-  const how = drop ? `drop ${drop}` : path === "ir-stash" ? best.reason : "open bench slot, no drop";
+  const how = drop ? `drop ${drop}` : path === "ir-stash" ? best.reason : laterSwap || (free && laterCost.length) ? `open bench slot, no drop (on a return ${laterCost.join(", ")} goes)` : "open bench slot, no drop";
   // A newcomer beyond the depth cap after the move is worth zero (asAfterMove):
   // the plain reason, in place of "+0" and "adds only 0".
   const surplusWhy = `${incoming.name} would be the ${(DEPTH_CAP[incoming.position] ?? 0) + 1}rd ${incoming.position} after this move (beyond the depth cap of ${DEPTH_CAP[incoming.position]}): worth zero`;
@@ -1148,7 +1170,7 @@ export function planOne(
   // rental is never worth the position.
   const bigEnough = gain >= cfg.claimMarginPts && stableLineupClaim;
   const startsOk = starts || !cfg.claimMustStart;
-  const benchClaim = benchable && (drop !== null || path === "ir-stash") && benchGain >= claimSwapBar && benchPerGame >= cfg.benchClaimMarginPerWeek && stableClaim;
+  const benchClaim = benchable && claimSwap && benchGain >= claimSwapBar && benchPerGame >= cfg.benchClaimMarginPerWeek && stableClaim;
   if ((bigEnough && startsOk) || benchClaim) {
     // Name the stash: "no drop" on a full roster reads as a free move, and
     // the executor has to park him before it files (act/claim-exec.ts).
@@ -1158,7 +1180,7 @@ export function planOne(
   // Beyond the depth cap after the move: no claim, and nothing to wait for.
   if (newcomerSurplus) return skip(`${surplusWhy} (${describe(best)})`);
   // Not worth going last: wait for him to clear, then free-add for nothing.
-  const benchTodayClaim = benchable && (drop !== null || path === "ir-stash") && benchGain >= claimSwapBar && benchPerGame >= cfg.benchClaimMarginPerWeek;
+  const benchTodayClaim = benchable && claimSwap && benchGain >= claimSwapBar && benchPerGame >= cfg.benchClaimMarginPerWeek;
   const unstableBench = benchTodayClaim && !seasonClaim;
   // Today's bar is met and the season checks pass; the earlier day does not carry it.
   const dayHeldLineup = gain >= cfg.claimMarginPts && startsOk && seasonLineupClaim && !dayClaim;

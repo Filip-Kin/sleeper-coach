@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { validateHealthReads, healthOf, lastGameDay, lastGameSchedule, HEALTH_TTL_MS, type HealthRead } from "./health-read.ts";
+import { validateHealthReads, healthOf, lastGameDay, lastGameSchedule, claimsStillUnread, HEALTH_TTL_MS, type HealthRead } from "./health-read.ts";
 import type { ScheduleGame } from "../sleeper/graphql.ts";
 
 const NOW_ISO = "2026-12-03T15:00:00.000Z";
@@ -208,5 +208,30 @@ describe("lastGameDay", () => {
     expect(lastGameDay("FA", [w13, w12, w11], now)).toBeNull();
     expect(lastGameDay("XXX", [w13, w12, w11], now)).toBeNull();
     expect(lastGameDay("SEA", [], now)).toBeNull();
+  });
+});
+
+describe("claimsStillUnread: who a claim-filing run asks a second time (2026-12-08)", () => {
+  const man = (name: string, over: Partial<{ playerId: string; onWaivers: boolean; health: { state: "clear" | "doubt" | "over"; why: string } }> = {}) => ({ name, playerId: `id-${name}`, onWaivers: true, ...over });
+  const waits = (add: string) => ({ add, needsHealth: true });
+  test("a man on waivers whose move still waits for a read is asked again", () => {
+    expect(claimsStillUnread([waits("A")], [man("A")])).toEqual(["id-A"]);
+  });
+  test("a usable read is never asked again", () => {
+    expect(claimsStillUnread([waits("A")], [man("A", { health: { state: "clear", why: "full practice" } })])).toEqual([]);
+  });
+  test("a free agent (not a claim) is not asked again", () => {
+    expect(claimsStillUnread([waits("A")], [man("A", { onWaivers: false })])).toEqual([]);
+  });
+  test("a move that no longer waits for a read is not asked", () => {
+    expect(claimsStillUnread([{ add: "A" }, { add: "B", needsHealth: false }], [man("A"), man("B")])).toEqual([]);
+  });
+  test("plan order, no repeats, at most three", () => {
+    const names = ["A", "B", "C", "D"];
+    expect(claimsStillUnread([...names, "A"].map(waits), names.map((n) => man(n)))).toEqual(["id-A", "id-B", "id-C"]);
+    expect(claimsStillUnread(names.map(waits), names.map((n) => man(n)), 2)).toEqual(["id-A", "id-B"]);
+  });
+  test("a man with no id, or not in the pool, is skipped", () => {
+    expect(claimsStillUnread([waits("A"), waits("Z")], [{ name: "A", onWaivers: true }])).toEqual([]);
   });
 });
