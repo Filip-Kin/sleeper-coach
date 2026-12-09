@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parsePendingClaims, withoutPendingAdds, railsWithPendingDrops, NO_PENDING } from "./pending-claims.ts";
+import { parsePendingClaims, pendingClaimPlayers, withoutPendingAdds, railsWithPendingDrops, NO_PENDING } from "./pending-claims.ts";
 import { planOne, DEFAULT_WAIVERS, type RosterState } from "../analysis/waivers.ts";
 import { canDrop } from "../analysis/rails.ts";
 
@@ -120,5 +120,25 @@ describe("the legs of a live trade of ours are held with the claim drops", () =>
     expect(claim.allowed).toBe(false);
     expect(claim.reason).toContain("pending waiver claim");
     expect(canDrop("Other Bench", roster, rails).allowed).toBe(true);
+  });
+});
+
+describe("pendingClaimPlayers marks a read that failed (2026-12-09 review)", () => {
+  const row = { transaction_id: "t9", status: "pending", type: "waiver", roster_ids: [1], adds: { A: 1 }, drops: null };
+  const answer = (rows: unknown[]) => ({ data: { league_transactions_by_status: rows } });
+  test("one query rejects: unread, and the rows the others returned are kept", async () => {
+    const gql = async (q: string): Promise<Record<string, unknown>> => {
+      if (q.includes('status:"processing"')) throw new Error("graphql transport: HTTP 502");
+      return answer(q.includes('status:"pending"') && q.includes("leg:5") ? [row] : []);
+    };
+    const p = await pendingClaimPlayers(gql, 5, 1, "123");
+    expect(p.unread).toBe(true);
+    expect(p.adds).toEqual(["A"]);
+    expect(p.claims.length).toBe(1);
+  });
+  test("every query answers: not unread", async () => {
+    const p = await pendingClaimPlayers(async () => answer([]), 5, 1, "123");
+    expect(p.unread).toBeFalsy();
+    expect(NO_PENDING.unread).toBeUndefined();
   });
 });

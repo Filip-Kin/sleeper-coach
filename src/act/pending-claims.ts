@@ -57,6 +57,10 @@ export interface PendingClaims {
   claims: PendingClaim[];
   /** The legs we give in live trades, with the transaction each is held for. */
   tradeGives: TradeGive[];
+  /** Set by `pendingClaimPlayers` when any of its queries failed: the rows
+   *  above are what the others returned, and a claim may be missing. A caller
+   *  that must not act on "no claim" reads it (reserve-reconcile.ts, 2026-12-09). */
+  unread?: boolean;
 }
 
 /** What a caller gets when the read fails: nothing held, nothing seated. */
@@ -190,15 +194,17 @@ export async function pendingClaimPlayers(
   gql: Gql, leg: number, rosterId = config.rosterId, leagueId = config.leagueId, now = Date.now(),
 ): Promise<PendingClaims> {
   const rows: Record<string, unknown>[] = [];
+  let unread = false;
   for (const status of HELD_STATUSES) for (const l of legsToScan(leg)) {
     const body = await gql(
       `{league_transactions_by_status(league_id:"${numericId(leagueId)}",status:"${status}",leg:${l})` +
       `{transaction_id status type roster_ids consenter_ids adds drops created settings}}`,
-    ).catch(() => ({} as Record<string, unknown>));
+    ).catch(() => { unread = true; return {} as Record<string, unknown>; });
     const raw = ((body.data as Record<string, unknown> | undefined)?.league_transactions_by_status ?? []) as Record<string, unknown>[];
     // The leg the row was read under: a cancel must name it.
     rows.push(...raw.map((t) => ({ ...t, leg: l })));
   }
-  return parsePendingClaims(rows, rosterId, now);
+  const parsed = parsePendingClaims(rows, rosterId, now);
+  return unread ? { ...parsed, unread: true } : parsed;
 }
 // #endregion

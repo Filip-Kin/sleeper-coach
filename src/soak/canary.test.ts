@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { canaryVerdict, weekToScore, sumMatchupPoints, isCanaryFreeze, canaryFreezeContent, releaseCanaryFreeze, canaryFreezeActive, type CanaryObservations } from "./canary.ts";
+import { canaryVerdict, claimWaitHeld, weekToScore, sumMatchupPoints, isCanaryFreeze, canaryFreezeContent, releaseCanaryFreeze, canaryFreezeActive, type CanaryObservations } from "./canary.ts";
 import { REAL_LEAGUE_ID } from "../config.ts";
 import type { Job } from "../schedule.ts";
 
@@ -65,6 +65,30 @@ describe("canaryVerdict", () => {
     const v = canaryVerdict(healthy({ legality: { ok: false, overBy: 1, staleIr: ["Nico Collins"], reserveNotOwned: [] } }));
     expect(v.failures[0]).toContain("1 over cap");
     expect(v.failures[0]).toContain("Nico Collins");
+  });
+  test("roster: a stale man waiting for a pending no-drop claim (2026-12-09) does not freeze the boot until his deadline", () => {
+    const stale = { ok: false, overBy: 0, staleIr: ["Jayden Daniels"], reserveNotOwned: [] };
+    const now = NOW; // Wed 11:00 ET
+    const sunday = Date.UTC(2026, 8, 27, 17, 0); // Sun 13:00 ET
+    const slate = [{ away: "HOU", home: "WAS", startTime: sunday }];
+    const claim = { transactionId: "1436034403011657728", leg: 13, adds: ["9753"], drops: [], seats: 1 };
+    const base = { name: "Jayden Daniels", activeCount: 15, cap: 16, claims: [claim], slate, ourTeams: ["WAS", null], now };
+    const h = claimWaitHeld(base)!;
+    expect(h.until).toBe(sunday - 2 * 3_600_000);
+    expect(h.why).toContain("waits for a pending claim to process before taking its seat, until Sun Sep 27 11:00 ET");
+    const v = canaryVerdict(healthy({ now, legality: stale, staleHeld: [h] }));
+    expect(v.ok).toBe(true);
+    expect(v.warnings[0]).toContain("Jayden Daniels stale on IR, waits for a pending claim to process");
+    // Past the deadline it is the fault it was.
+    expect(canaryVerdict(healthy({ now: h.until, legality: stale, staleHeld: [h] })).failures[0]).toContain("stale IR: Jayden Daniels");
+    // Only when his activation would leave a claim seatless and the deadline is ahead.
+    expect(claimWaitHeld({ ...base, claims: [] })).toBeNull();
+    expect(claimWaitHeld({ ...base, activeCount: 14 })).toBeNull(); // two free seats, one claim
+    expect(claimWaitHeld({ ...base, activeCount: 16 })).toBeNull(); // full: the report hold decides
+    expect(claimWaitHeld({ ...base, now: sunday - 3_600_000 })).toBeNull(); // the deadline is behind
+    expect(claimWaitHeld({ ...base, claims: [{ ...claim, seats: 0 }] })).toBeNull();
+    // Slate unreadable: an hour, read again.
+    expect(claimWaitHeld({ ...base, slate: null })!.until).toBe(now + 3_600_000);
   });
   test("matchups: zero points on a scored week fails, no scored week skips", () => {
     expect(canaryVerdict(healthy({ matchupPoints: 0 })).failures[0]).toContain("dashboard-zeros");

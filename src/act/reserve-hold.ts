@@ -82,3 +82,77 @@ export function fmtZoned(at: number, zone = ZONE): string {
   const hh = got.hour === "24" ? "00" : got.hour;
   return `${got.weekday} ${got.month} ${got.day} ${hh}:${got.minute} ${zone === "America/New_York" ? "ET" : zone}`;
 }
+
+// #region claim seat deadline
+// When an activation that would leave a pending no-drop claim seatless stops
+// waiting for the claim (2026-12-09). Wednesday 03:07 ET Sleeper reset Jayden
+// Daniels from Out to Questionable; the one open seat was the pending claim
+// for Zach Charbonnet's, and activating him into it cancelled the claim (the
+// cancel was refused) and failed it at the 03:16 clear. Nine minutes of
+// patience would have won it. The activation now waits for the claim to
+// process, and this is where the waiting ends: the roster must be legal
+// before our next game, because Sleeper refuses every lineup write and every
+// add while a man is stale on IR, and refuses reserve writes while ANY game
+// is in progress. No guess of when the claim processes is made (the waiver
+// clock helpers said 03:00 on a day the run was 03:16): each look reads the
+// live roster and claims and the plan runs again.
+
+/** Inactives are out 90 minutes before kickoff and the lineup guard polls
+ *  every ten minutes: the roster is legal two hours before our game. */
+export const CLAIM_HOLD_LEAD_MS = 2 * 3_600_000;
+/** How long a game keeps Sleeper's reserve lock on. The feed's own cap is
+ *  rules.ts MAX_GAME_MS; four hours covers every game of the season but an
+ *  overtime playoff game and a long weather delay. */
+export const CLAIM_HOLD_GAME_MS = 4 * 3_600_000;
+/** One look (the daemon polls every 90 s, a hold is looked at every ten
+ *  minutes) plus slack before the kickoff that starts the lock. */
+export const CLAIM_HOLD_MARGIN_MS = 15 * 60_000;
+
+/** The instant by which a man waiting on a claim must be activated,
+ *  whatever became of the claim. Null: none of `ourTeams` plays again on
+ *  this slate. A value at or before `now` means the wait is over.
+ *
+ *  1. Our next game is the earliest game after `now` with one of our teams.
+ *  2. The write goes CLAIM_HOLD_LEAD_MS before it.
+ *  3. The write needs a moment with no game in progress: while some game g
+ *     of the slate (any team) is on at that instant, the instant moves to
+ *     g's kickoff, and again for whatever was on then.
+ *  4. When step 3 moved it, a look's margin before that kickoff.
+ *  Pure. */
+export function claimSeatDeadline(games: SlateGame[], ourTeams: Iterable<string | null | undefined>, now: number): number | null {
+  const teams = new Set<string>();
+  for (const t of ourTeams) if (t) teams.add(t.trim().toUpperCase());
+  const real = games.filter((g) => Number(g.startTime) > 0);
+  const ours = real
+    .filter((g) => g.startTime > now && (teams.has(g.away.toUpperCase()) || teams.has(g.home.toUpperCase())))
+    .sort((a, b) => a.startTime - b.startTime)[0];
+  if (!ours) return null;
+  let t = ours.startTime - CLAIM_HOLD_LEAD_MS;
+  let moved = false;
+  for (;;) {
+    const on = real.filter((g) => g.startTime <= t && t < g.startTime + CLAIM_HOLD_GAME_MS);
+    if (!on.length) break;
+    moved = true;
+    const kickoff = Math.min(...on.map((g) => g.startTime));
+    // A game that kicks off exactly at t: t is already its kickoff.
+    if (kickoff === t) break;
+    t = kickoff;
+  }
+  return moved ? t - CLAIM_HOLD_MARGIN_MS : t;
+}
+
+/** The reconciler's wait for a claim with the slate unreadable ends this long
+ *  after the stretch began (claimHoldUntil alone would roll an hour on every
+ *  look). A scores feed down for hours must not leave him stale on IR through
+ *  our kickoffs; three hours covers every Wednesday clear from the 03:07
+ *  reset (the run was 03:16). */
+export const CLAIM_HOLD_UNREAD_MAX_MS = 3 * 3_600_000;
+
+/** The deadline the reconciler, the hand tool and the boot canary all use:
+ *  `claimSeatDeadline`, or an hour from now (read again then) when the
+ *  slate could not be read (null) or none of our teams plays on it again. */
+export function claimHoldUntil(games: SlateGame[] | null, ourTeams: Iterable<string | null | undefined>, now: number): number {
+  const d = games ? claimSeatDeadline(games, ourTeams, now) : null;
+  return d ?? now + 3_600_000;
+}
+// #endregion

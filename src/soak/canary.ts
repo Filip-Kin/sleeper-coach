@@ -23,11 +23,12 @@ import { sleeper } from "../sleeper/client.ts";
 import { leagueRosters, weekSchedule } from "../sleeper/graphql.ts";
 import { buildRosterView, RosterSourceError } from "../analysis/roster-view.ts";
 import { rosterLegal, staleReserve, gamesInProgress, type Legality } from "../sleeper/rules.ts";
-import { forcedCutNotBefore, fmtZoned } from "../act/reserve-hold.ts";
+import { forcedCutNotBefore, fmtZoned, claimHoldUntil, type SlateGame } from "../act/reserve-hold.ts";
+import { claimsToCancel, pendingClaimPlayers, type PendingClaim } from "../act/pending-claims.ts";
 import { currentReserveIntents, LOCK_RETRY_MS } from "../act/reserve-reconcile.ts";
 import { MAX_AGE_MS as INTENT_MAX_AGE_MS } from "../act/drop-intent.ts";
 import { activeCapacity } from "../analysis/roster-fit.ts";
-import { probeToken } from "../league/api.ts";
+import { probeToken, tokenGql } from "../league/api.ts";
 import { assessToken, type TokenProbe } from "../league/token.ts";
 import { JOBS, lateDeadline, lastOccurrence, type Job } from "../schedule.ts";
 import { ACTIVITY_LOG, DB_PATH, FREEZE_FILE, KICKOFF_CACHE } from "../paths.ts";
@@ -82,7 +83,11 @@ export interface CanaryObservations {
    *  activation is recorded for its confirming look (reserve-reconcile.ts
    *  currentReserveIntents, 2026-10-15): the intent lives on disk across
    *  the boot, and a freeze would stop the look that writes it. `why`
-   *  names that case; absent, it is the report hold. */
+   *  names that case; absent, it is the report hold. Also (2026-12-09) a
+   *  stale man waiting for a pending no-drop claim to process before he takes
+   *  its seat (reserve-hold.ts claimSeatDeadline): the reconciler's wait is
+   *  in memory and a boot between the claim and the clear would otherwise
+   *  freeze on him. */
   staleHeld?: { name: string; until: number; why?: string }[];
 }
 
@@ -145,6 +150,21 @@ export function canaryVerdict(o: CanaryObservations): CanaryVerdict {
  *  kickoff of it has passed; otherwise the previous week, which is always
  *  fully scored; null before week 1 has kicked off or outside the regular
  *  season. */
+/** The stale man's wait for a pending no-drop claim, as `staleHeld` reads it
+ *  (the reconciler's rule, reserve-reconcile.ts planReserveActivation): a seat
+ *  is free, his activation would leave a claim seatless, and the deadline
+ *  (the same reserve-hold.ts claimHoldUntil the reconciler uses) is ahead.
+ *  Null otherwise. Pure. */
+export function claimWaitHeld(a: { name: string; activeCount: number; cap: number; claims: PendingClaim[]; slate: SlateGame[] | null; ourTeams: (string | null)[]; now: number }): { name: string; until: number; why: string } | null {
+  if (a.activeCount >= a.cap) return null;
+  const held = a.claims.filter((c) => c.seats > 0).map((c) => ({ ...c, value: 0, names: c.adds }));
+  const cancel = claimsToCancel(held, a.cap - a.activeCount - 1);
+  if (!cancel.length) return null;
+  const until = claimHoldUntil(a.slate, a.ourTeams, a.now);
+  if (until <= a.now) return null;
+  return { name: a.name, until, why: `waits for ${cancel.length === 1 ? "a pending claim" : `${cancel.length} pending claims`} to process before taking its seat, until ${fmtZoned(until)}` };
+}
+
 export function weekToScore(state: { week: number; season_type: string }, cache: { week?: number; games?: { startTime?: number }[] } | null, now: number): number | null {
   if (state.season_type !== "regular") return null;
   const week = Math.max(0, state.week | 0);
@@ -224,6 +244,8 @@ export async function observe(now = Date.now()): Promise<CanaryObservations> {
   let rosterHasPlayerMap = false;
   let legality: Legality | null = null;
   let staleMen: { playerId: string; name: string; team: string | null }[] = [];
+  let activeCount = 0;
+  let ourTeams: (string | null)[] = [];
   try {
     const mine = (await leagueRosters(config.leagueId)).find((r) => r.roster_id === config.rosterId);
     if (mine) {
@@ -232,6 +254,8 @@ export async function observe(now = Date.now()): Promise<CanaryObservations> {
         const view = buildRosterView(mine);
         legality = rosterLegal(view, activeCapacity(rosterPositions), settings);
         staleMen = staleReserve(view, settings).map((e) => ({ playerId: e.playerId, name: e.name, team: e.team }));
+        activeCount = view.active.length;
+        ourTeams = [...view.active, ...view.reserve].map((e) => e.team);
       }
     }
   } catch (err) {
@@ -259,6 +283,22 @@ export async function observe(now = Date.now()): Promise<CanaryObservations> {
         for (const m of staleMen) {
           const h = forcedCutNotBefore(m.team, slate);
           if (h) staleHeld.push({ name: m.name, until: h.until });
+        }
+        // A free seat held for a pending no-drop claim: the reconciler waits
+        // for the claim (2026-12-09). The same read the invariants make; one
+        // that fails reads as no claim, and the stale man then fails the
+        // canary as before. Its own try: a throw here must not skip the
+        // game-in-progress entry below.
+        if (staleMen.length && token.kind === "ok") {
+          try {
+            const pending = await pendingClaimPlayers(tokenGql(), Math.max(1, state.week || 1));
+            for (const m of staleMen) {
+              const h = claimWaitHeld({ name: m.name, activeCount, cap: activeCapacity(rosterPositions), claims: pending.claims, slate, ourTeams, now });
+              if (h) staleHeld.push(h);
+            }
+          } catch (err) {
+            console.error(`[canary] pending claims unreadable (${err instanceof Error ? err.message : String(err)}); no claim wait is assumed`);
+          }
         }
         // A game in progress: Sleeper takes no reserve write, so a stale
         // man is the reconciler's to move on its first look after the game

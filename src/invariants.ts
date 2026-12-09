@@ -112,8 +112,12 @@ export interface InvariantInput {
   dropFreeze?: { frozen: boolean; reason: string };
   /** A stale IR man whose forced cut the reconciler is holding for his
    *  final injury report (reserve-reconcile.ts currentReserveHold). A held
-   *  stale IR is a chosen state, not a fault, while the hold runs. */
-  reserveHold?: { playerId: string; name: string; until: number; why?: "lock" } | null;
+   *  stale IR is a chosen state, not a fault, while the hold runs. `why`
+   *  "claim" (2026-12-09): a free seat is held for a pending no-drop claim
+   *  and he waits for it to process; `claims` names its adds. Its `until` is
+   *  the reconciler's next look (as for the lock), `deadline` where the wait
+   *  ends. */
+  reserveHold?: { playerId: string; name: string; until: number; why?: "lock" | "claim"; claims?: string[]; deadline?: number } | null;
   /** IR activations the reconciler has recorded and not yet confirmed
    *  (reserve-reconcile.ts currentReserveIntents: two looks MIN_AGE_MS
    *  apart). A stale IR man whose move is between its looks is a chosen
@@ -181,7 +185,15 @@ export function evaluateInvariants(input: InvariantInput): InvariantCheck[] {
     // reserve write, and the reconciler looks again every ten minutes. Its
     // hold lasts only just past the next look, so a lock that has lifted
     // with the man still on IR is a fault again within minutes.
+    // `why: "claim"` (2026-12-09): a free seat is held for a pending no-drop
+    // claim, which Sleeper processes within minutes (the Wednesday clear);
+    // he waits for it, to the deadline reserve-hold.ts claimSeatDeadline
+    // gives. The hold's `until` is the reconciler's next look and the slack
+    // of the report hold sits on top, so a reconciler that stops looking is a
+    // fault about twenty minutes later, days of deadline or not.
+    const claimFor = held?.why === "claim" ? (held.claims?.length ? `the pending claim for ${held.claims.join(" + ")}` : "a pending claim") : "";
     const heldNote = !held || !l.staleIr.includes(held.name) ? ""
+      : held.why === "claim" ? `${held.name} stale on IR, waits for ${claimFor} to process (to ${fmtZoned(held.deadline ?? held.until)} at the latest); the reconciler looks again by ${fmtZoned(held.until)}`
       : held.why === "lock" ? `${held.name} stale on IR, a game is in progress and Sleeper locks reserve; the reconciler looks again by ${fmtZoned(held.until)}`
       : held.until <= now ? `${held.name} stale on IR, his final-report hold ended ${fmtZoned(held.until)}; the reconciler's next look records the move`
       : `${held.name} stale on IR, cut held for his final injury report until ${fmtZoned(held.until)}`;

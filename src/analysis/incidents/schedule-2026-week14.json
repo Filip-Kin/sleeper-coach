@@ -1,0 +1,112 @@
+{
+ "capturedAt": "2026-12-09T14:28:09.189Z",
+ "season": "2026",
+ "week": 14,
+ "games": [
+  {
+   "gameId": "202611403",
+   "away": "TB",
+   "home": "BAL",
+   "startTime": 1797184800000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611405",
+   "away": "NO",
+   "home": "CAR",
+   "startTime": 1797184800000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611407",
+   "away": "KC",
+   "home": "CIN",
+   "startTime": 1797184800000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611408",
+   "away": "ATL",
+   "home": "CLE",
+   "startTime": 1797184800000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611411",
+   "away": "TEN",
+   "home": "DET",
+   "startTime": 1797184800000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611412",
+   "away": "BUF",
+   "home": "GB",
+   "startTime": 1797211200000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611415",
+   "away": "PIT",
+   "home": "JAX",
+   "startTime": 1797297300000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611419",
+   "away": "CHI",
+   "home": "MIA",
+   "startTime": 1797184800000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611421",
+   "away": "MIN",
+   "home": "NE",
+   "startTime": 1796951700000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611424",
+   "away": "DEN",
+   "home": "NYJ",
+   "startTime": 1797184800000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611425",
+   "away": "LAC",
+   "home": "LV",
+   "startTime": 1797195900000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611426",
+   "away": "IND",
+   "home": "PHI",
+   "startTime": 1797184800000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611430",
+   "away": "NYG",
+   "home": "SEA",
+   "startTime": 1797197100000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611431",
+   "away": "LAR",
+   "home": "SF",
+   "startTime": 1797197100000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "202611435",
+   "away": "HOU",
+   "home": "WAS",
+   "startTime": 1797184800000,
+   "status": "pre_game"
+  }
+ ]
+}

@@ -28,7 +28,7 @@
 import { config } from "../config.ts";
 import { sleeper } from "../sleeper/client.ts";
 import { leagueRosters, weekSchedule } from "../sleeper/graphql.ts";
-import { forcedCutNotBefore, fmtZoned } from "./reserve-hold.ts";
+import { forcedCutNotBefore, fmtZoned, claimHoldUntil } from "./reserve-hold.ts";
 import { tokenGql, myRosterView, addFreeAgent, submitWaiverClaim, dropPlayers, updateReserve, currentStarters, cancelWaiverClaim } from "../league/api.ts";
 import { loadValues, liveStatusFromRosters, toRail, notPlaying, markSurplus, surplusNewcomer, DEPTH_CAP, type PlayerValue } from "../analysis/value.ts";
 import { DEFAULT_RAILS, canDrop } from "../analysis/rails.ts";
@@ -398,6 +398,21 @@ switch (cmd) {
         }
       }
     } else if (drop || stash) { console.error(`a seat is free (${view.active.length} active${pending.slotsNeeded ? `, ${pending.slotsNeeded} held by pending claims` : ""}); no --drop or --stash for an activation`); process.exit(2); }
+    // The engine waits here (reserve-reconcile.ts planReserveActivation,
+    // 2026-12-09): a claim that would lose its seat to him processes within
+    // minutes at the Wednesday clear, and Sleeper refuses a cancel that late.
+    // He is activated after the claim, or at the deadline. The slate unread
+    // counts as a wait: the engine waits for a read.
+    if (pending.unread) console.error("warning: the pending claims could not be fully read; a claim may hold the seat and is not listed");
+    if (!full && cancel.length) {
+      const until = claimHoldUntil(slateNow, [...view.active, ...view.reserve].map((e) => e.team), Date.now());
+      if (Date.now() < until) {
+        console.error(`\nthe engine holds: the seat is held for the pending claim for ${cancel.map((c) => `${c.names.join(" + ")} (transaction ${c.transactionId})`).join("; ")}; it waits for the claim to process, until ${fmtZoned(until)} at the latest${slateNow ? "" : " (this week's schedule could not be read)"}, and then he is activated and a claim still pending is cancelled.`);
+        if (!OVERRIDE) { console.error("refusing without --override \"<reason>\""); process.exit(2); }
+        console.error(`override given: ${OVERRIDE}`);
+      }
+    }
+    // Past the refusal, so a refused run never says a claim was cancelled.
     for (const c of cancel) console.log(`the pending claim for ${c.names.join(" + ")} (${Math.round(c.value)} ROS) has no seat once he is active: cancelled`);
     const reserveAfter = [...view.reserve.map((e) => e.playerId).filter((id) => id !== target.playerId), ...(stash ? [stash.playerId] : [])];
     if (!WRITE) { console.log(`\n(dry) would ${full ? (stash ? `move ${stash.name} to IR and ` : `drop ${drop!.name} and `) : ""}activate him${cancel.length ? ` and cancel ${cancel.length} claim(s)` : ""}; IR would be [${reserveAfter.join(", ")}]. Add --write.`); break; }

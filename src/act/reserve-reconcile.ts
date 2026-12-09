@@ -35,9 +35,57 @@
 // season; a claim is a maybe (we are last in the order). So the returning man
 // takes any physically free seat with no drop, and the claims that no longer
 // have a seat are cancelled, lowest rest-of-season value first (the rental
-// before the season body). The planner refiles a claim as a swap on its next
-// run if the add is worth a drop; that drop is then conditional on the claim
-// landing, which is the only kind of drop a claim may cause.
+// before the season body), once the wait of 2026-12-09 below is over. The
+// planner refiles a claim as a swap on its next run if the add is worth a
+// drop; that drop is then conditional on the claim landing, which is the only
+// kind of drop a claim may cause.
+//
+// A man off IR waits for the claim that wants his seat (2026-12-09). Tuesday
+// Jayden Daniels went to IR by hand and a no-drop claim for Zach Charbonnet
+// took the open seat; Wednesday 03:07 ET Sleeper reset Daniels from Out to
+// Questionable and the 2026-10-07 rule activated him into that seat and
+// cancelled the claim. Sleeper refused the cancel ("wait for waivers to
+// clear"), and at 03:16 the claim failed "too many players". Nine minutes of
+// patience would have won it. The reset is weekly (03:07 on 09-30, 10-07, 10-14,
+// 11-18, 12-09), and on 11-18 the Gesicki claim was cancelled the same way
+// and refused the same way. So an activation into a free seat that would leave
+// a pending no-drop claim seatless waits (action "hold", holdFor "claim": no
+// reserve write, no cancel) while the claim is pending. Every look reads the
+// live roster and the live claims, and nothing guesses when the claim
+// processes (the waiver clock helpers said 03:00 on a day the run was 03:16).
+// Claim won: the roster is full and the full-roster path below runs as ever
+// (stash, hold for the final report, forced cut). Claim lost or gone: the
+// seat is free and he is activated with no drop. A hold is looked at every
+// ten minutes (LOCK_RETRY_MS), not hourly: it must end right after the claim
+// processes, because Sleeper refuses every add while a man is stale on IR.
+// The wait has a deadline, reserve-hold.ts claimSeatDeadline: the roster must
+// be legal before our next game, since Sleeper refuses every lineup write and
+// every add while he is stale and refuses reserve writes while any game is in
+// progress. That is two hours before our next kickoff (inactives are out 90
+// minutes before it, the lineup guard polls every ten minutes), moved back to
+// the kickoff of any game that would be on at that instant, less a look's
+// margin. None of our teams left on a readable slate (Monday night,
+// Tuesday): an hour, read again, on every look. Slate unreadable: an hour on
+// every look would never end, so the stretch is capped at three hours from
+// its first look (CLAIM_HOLD_UNREAD_MAX_MS: a feed down for hours must not
+// leave him stale through our kickoffs, and three hours covers every
+// Wednesday clear from the 03:07 reset). At the deadline with the claim still
+// pending the old move stands: he is activated and the claims without a seat
+// are cancelled.
+//
+// A claim read that failed is not "no claim" (review, 2026-12-09). The same
+// loss would follow one failed look: no claim known, a free seat, he is
+// activated into it. pendingClaimPlayers marks `unread` when any of its
+// queries failed and this pass marks it when the whole read throws; with a
+// free seat and the wait still open the plan holds the same way
+// (claimsUnread, waitsFor empty) and reads again in ten minutes. A full
+// roster is unchanged. Other callers of the read behave as before.
+//
+// What the invariants see (review, 2026-12-09): the claim hold's `until` in
+// currentReserveHold is the reconciler's next look (now + LOCK_RETRY_MS), as
+// for the lock, and `deadline` is where the wait ends. The roster-legal slack
+// sits on top, so a reconciler that has stopped looking is a fault about
+// twenty minutes on instead of hiding behind a deadline days away.
 //
 // A full roster is not yet a cut (2026-10-12). Sixteen active, Smith (Out)
 // and Etienne (IR) on reserve, Dowdle Out on the bench: when Smith's tag
@@ -82,7 +130,7 @@ import { activeRailRoster, chooseLegalForcedDrops, type LegalDrop } from "../ana
 import { snapshot, scheduleContext } from "../analysis/trade-wire.ts";
 import { dropPlayers, updateReserve, myRosterView, currentStarters, cancelWaiverClaim, type Gql } from "../league/api.ts";
 import { weekSchedule, type ScheduleGame } from "../sleeper/graphql.ts";
-import { forcedCutNotBefore, fmtZoned } from "./reserve-hold.ts";
+import { forcedCutNotBefore, fmtZoned, claimSeatDeadline, CLAIM_HOLD_UNREAD_MAX_MS } from "./reserve-hold.ts";
 import { railsWithPendingDrops, pendingClaimPlayers, claimsToCancel, NO_PENDING, type HeldClaim } from "./pending-claims.ts";
 export { claimsToCancel, type HeldClaim } from "./pending-claims.ts";
 import { DropIntentStore, decideIntent } from "./drop-intent.ts";
@@ -104,7 +152,9 @@ export interface ReserveDecision {
    *  release: he is himself the least valuable body, so he is dropped instead.
    *  stuck: the rails allow no cut.
    *  hold: the cut (`drop`) is right but not yet due: it waits for his
-   *  final injury report (`holdUntil`); nothing is written. Also, when the
+   *  final injury report (`holdUntil`); nothing is written. Also (`holdFor`
+   *  "claim"): a seat is free but a pending no-drop claim holds it, so he
+   *  waits for the claim to process: no cut, no cancel. Also, when the
    *  men who could take the seat are locked by their own kickoff
    *  (`stashLocked`) AND the returning man has no game left this week
    *  (`returnerKickoff`): no drop, no `holdUntil`, looked at again in an
@@ -116,8 +166,13 @@ export interface ReserveDecision {
    *  nobody can be stashed. For "release" this is the IR player himself.
    *  For "hold" the cut that would be made once the hold ends. */
   drop: LegalDrop | null;
-  /** For "hold": the instant from which the cut may be made. */
+  /** For "hold": the instant from which the cut may be made; for a claim
+   *  hold, the instant the wait ends (reserve-hold.ts claimSeatDeadline). */
   holdUntil?: number;
+  /** For "hold": absent is the final-report hold or the kickoff-lock hold;
+   *  "claim" is the wait for a pending claim, listed in `waitsFor`. */
+  holdFor?: "claim";
+  waitsFor?: HeldClaim[];
   /** The active player who takes the reserve seat instead of a cut, when the
    *  roster is full and he qualifies for IR. He is in `reserveAfter`. */
   stash: { playerId: string; name: string; injuryStatus: string | null } | null;
@@ -144,8 +199,10 @@ export interface ReserveDecision {
  *
  *  `heldClaims` are our pending claims with no drop. A seat one of them
  *  holds is still a free seat for the returning man (2026-10-07): the claim
- *  is a maybe, the drop would be for the season. Whatever claims are left
- *  without a seat are cancelled, cheapest first, never traded for a cut. */
+ *  is a maybe, the drop would be for the season. He waits for those claims
+ *  to process (2026-12-09, `claimHoldUntil`) and only then takes the seat.
+ *  Whatever claims are still without a seat when the wait is over are
+ *  cancelled, cheapest first, never traded for a cut. */
 export function planReserveActivation(args: {
   view: RosterView; settings: Settings; cap: number; railRoster: RailPlayer[]; cfg: FairnessConfig; rails?: RailConfig;
   keep?: string[]; heldClaims?: HeldClaim[]; canFill?: (body: RailPlayer, starter: RailPlayer) => boolean;
@@ -153,6 +210,15 @@ export function planReserveActivation(args: {
    *  forcedCutNotBefore: the man's final injury report). Null or absent: no
    *  hold. `holdWhy` names a hold that is not the report (schedule unread). */
   cutNotBefore?: number | null; now?: number; holdWhy?: string;
+  /** An activation into a free seat that would leave a pending no-drop claim
+   *  seatless waits for the claim to process until this instant
+   *  (reserve-hold.ts claimHoldUntil). Null or absent: no wait, the claim is
+   *  cancelled at once. */
+  claimHoldUntil?: number | null;
+  /** The pending-claims read failed (pending-claims.ts `unread`): a claim may
+   *  hold the free seat and none is known. With a free seat and a wait still
+   *  open he waits for a read that has them, as for a claim. */
+  claimsUnread?: boolean;
   /** Names Sleeper will not move to IR now: his own game this week has
    *  kicked off (rules.ts reserveLockedAtKickoff), or it refused the move
    *  (claim-lock.ts noteStashRefused). They are not stash candidates. Absent
@@ -173,10 +239,24 @@ export function planReserveActivation(args: {
   const status = e.injuryStatus ?? "healthy";
   const reserveAfter = view.reserve.map((r) => r.playerId).filter((id) => id !== e.playerId);
   const base = { playerId: e.playerId, name: e.name, injuryStatus: e.injuryStatus, reserveAfter };
+  const now = args.now ?? Date.now();
   if (view.active.length < cap) {
     // He takes the seat. Seats left over after him stay with the claims; the
     // rest of the claims go, cheapest first.
     const cancel = claimsToCancel(held, cap - view.active.length - 1);
+    // THE CLAIM GOES FIRST (2026-12-09). A claim that would lose its seat to
+    // him is processed within minutes (the Wednesday clear), and Sleeper
+    // refuses a cancel that late: wait for it, then read the roster again.
+    // Won: the roster is full and the full-roster path below decides. Lost:
+    // the seat is free and he takes it, nobody cut. Still pending at the
+    // deadline: today's move, he is activated and the claim cancelled.
+    if (!cancel.length && args.claimsUnread && args.claimHoldUntil != null && now < args.claimHoldUntil) {
+      return [{ ...base, action: "hold", drop: null, stash: null, cancel: [], holdUntil: args.claimHoldUntil, holdFor: "claim", waitsFor: [], reason: `${e.name} is ${status}, not IR-eligible in this league; an active slot is free but our pending claims could not be read and a claim may hold it, so he waits and reads them again in ten minutes: until ${fmtZoned(args.claimHoldUntil)} at the latest, then he is activated` }];
+    }
+    if (cancel.length && args.claimHoldUntil != null && now < args.claimHoldUntil) {
+      const names = cancel.map((c) => `${c.names.join(" + ")} (transaction ${c.transactionId})`).join("; ");
+      return [{ ...base, action: "hold", drop: null, stash: null, cancel: [], holdUntil: args.claimHoldUntil, holdFor: "claim", waitsFor: cancel, reason: `${e.name} is ${status}, not IR-eligible in this league; an active slot is free but the pending claim for ${names} holds it, so he waits for the claim to process: until ${fmtZoned(args.claimHoldUntil)} at the latest, then he is activated and a claim still pending is cancelled` }];
+    }
     const note = cancel.length ? `; ${cancel.map((c) => `the claim for ${c.names.join(" + ")} no longer has a seat and is cancelled`).join("; ")}` : "";
     return [{ ...base, action: "activate", drop: null, stash: null, cancel, reason: `${e.name} is ${status}, not IR-eligible in this league; an active slot is free${note}` }];
   }
@@ -214,7 +294,7 @@ export function planReserveActivation(args: {
   // nothing changes: the final-report hold and then the forced cut below make
   // the roster legal for his game, as nobody can be stashed. Mon 2026-12-07,
   // Daniels: WAS had played Sunday.
-  const returnerDone = args.returnerKickoff !== undefined && (args.returnerKickoff === null || args.returnerKickoff <= (args.now ?? Date.now()));
+  const returnerDone = args.returnerKickoff !== undefined && (args.returnerKickoff === null || args.returnerKickoff <= now);
   const lockedButQualifying = returnerDone && stashLocked?.size ? stashCandidates({ roster: full, irEligible: eligible, currentStarters: playingStarters, stashLocked: null }, { rails }).filter((p) => stashLocked.has(p.name)) : [];
   if (lockedButQualifying.length) {
     const who = lockedButQualifying.map((p) => `${p.name} (${p.injuryStatus ?? "injured"})`).join(", ");
@@ -235,7 +315,6 @@ export function planReserveActivation(args: {
   // THE CUT WAITS FOR HIS FINAL INJURY REPORT (2026-10-14, reserve-hold.ts).
   // The cut is right and not yet due: his tag is this week's report reset,
   // and a man Out again on the final report is IR-eligible with nobody cut.
-  const now = args.now ?? Date.now();
   if (args.cutNotBefore != null && now < args.cutNotBefore) {
     const cutLine = drop.playerId === e.playerId
       ? `he is himself the least valuable body (${Math.round(drop.cost)} points) and would be released`
@@ -269,6 +348,8 @@ export class ReserveDeferrals {
   private alerted = new Map<string, number>();
   private lockedSince = new Map<string, number>();
   private refusals = new Map<string, number>();
+  private claimHeldLogged = new Map<string, number>();
+  private claimSince = new Map<string, number>();
   /** A game is in progress, so Sleeper refuses the reserve write: look again
    *  in LOCK_RETRY_MS. True on the first locked look of a stretch (the one
    *  the log names); the stretch ends with `unlocked`. */
@@ -288,6 +369,29 @@ export class ReserveDeferrals {
   settled(): void {
     this.lockedSince.clear();
     this.refusals.clear();
+    this.claimHeldLogged.clear();
+    this.claimSince.clear();
+  }
+  /** He waits for a pending claim: look again in LOCK_RETRY_MS (the wait must
+   *  end right after the claim processes, and a stale IR man blocks every
+   *  add meanwhile), or at the wait's end when that is sooner. True when this
+   *  look is the one the log names: the first of a stretch, then one an hour. */
+  deferClaimHold(playerId: string, now: number, until: number): boolean {
+    this.until.set(playerId, now + Math.max(60_000, Math.min(LOCK_RETRY_MS, until - now)));
+    if (!this.claimSince.has(playerId)) this.claimSince.set(playerId, now);
+    const last = this.claimHeldLogged.get(playerId);
+    if (last !== undefined && now - last < HOUR) return false;
+    this.claimHeldLogged.set(playerId, now);
+    return true;
+  }
+  /** A look found no claim to wait for: the stretch is over. */
+  claimHoldOver(playerId: string): void {
+    this.claimHeldLogged.delete(playerId);
+    this.claimSince.delete(playerId);
+  }
+  /** When this stretch of waiting for a claim began: now on its first look. */
+  claimStretchStart(playerId: string, now: number): number {
+    return this.claimSince.get(playerId) ?? now;
   }
   /** Sleeper refused the write as locked although the slate showed no game
    *  in progress (a kickoff between the read and the write, a feed that
@@ -311,6 +415,8 @@ export class ReserveDeferrals {
     this.until.delete(playerId);
     this.lockedSince.delete(playerId);
     this.refusals.delete(playerId);
+    this.claimHeldLogged.delete(playerId);
+    this.claimSince.delete(playerId);
   }
   /** One alert per player per day, whatever the poll interval. */
   mayAlert(playerId: string, now: number): boolean {
@@ -327,12 +433,18 @@ let deferrals = new ReserveDeferrals();
 let heldLogged = 0;
 /** The stale IR man whose cut the coach is holding for his final injury
  *  report, while the hold runs. The roster-legal invariant reads it. */
-let reserveHold: { playerId: string; name: string; until: number; drop: string | null } | null = null;
+let reserveHold: { playerId: string; name: string; until: number; drop: string | null; why?: "claim"; claims?: string[]; deadline?: number } | null = null;
 /** The stale IR man the reconciler could not write for on its last look
  *  because a game was in progress, until just past its next look. A chosen
  *  state like the hold: Sleeper takes no reserve write from anyone then. */
 let reserveLock: { playerId: string; name: string; until: number } | null = null;
-export interface ReserveHoldState { playerId: string; name: string; until: number; drop: string | null; why?: "lock" }
+/** `why` absent: the final-report hold. "lock": a game is in progress.
+ *  "claim" (2026-12-09): a free seat is held for a pending no-drop claim and
+ *  he waits for it to process; `claims` names its adds. A claim hold's
+ *  `until` is the reconciler's next look (like the lock hold's), so a
+ *  reconciler that stopped looking shows as a fault; `deadline` is where the
+ *  wait ends. */
+export interface ReserveHoldState { playerId: string; name: string; until: number; drop: string | null; why?: "lock" | "claim"; claims?: string[]; deadline?: number }
 export function currentReserveHold(now = Date.now()): ReserveHoldState | null {
   if (reserveHold && reserveHold.until > now) return reserveHold;
   if (reserveLock && reserveLock.until > now) return { ...reserveLock, drop: null, why: "lock" };
@@ -492,7 +604,9 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
   // `pending.drops` is every committed man: a claim's drop and a leg we
   // give in a live trade (pending-claims.ts, 2026-11-09); neither is the
   // cut for a seat nor a body who can fill a starter's slot.
-  const pending = await io.pendingClaimPlayers(deps.gql, week).catch(() => NO_PENDING);
+  // A failed read is not "no claim": the free seat may be one's, and he waits
+  // for a read (planReserveActivation claimsUnread, 2026-12-09).
+  const pending = await io.pendingClaimPlayers(deps.gql, week).catch(() => ({ ...NO_PENDING, unread: true }));
   const rails = railsWithPendingDrops(DEFAULT_FAIRNESS.rails, railRoster, pending);
   // Our no-drop claims, each at the best rest-of-season value among its
   // adds: the ONE value, so the rental (a defense at 71) yields before the
@@ -519,16 +633,39 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
   const season = state.season || config.season;
   const stashLocked = kickoffLockedNames(view.active.map((a) => ({ name: nameOf.get(a.playerId) ?? a.name, team: a.team })), schedule, now);
   for (const id of io.stashRefusals(season, week)) { const n = nameOf.get(id); if (n) stashLocked.add(n); }
-  const plan = planReserveActivation({ view, settings: league.settings, cap, railRoster, cfg, rails, keep, heldClaims, canFill, cutNotBefore, now, holdWhy, stashLocked, returnerKickoff: schedule ? hold?.kickoff ?? null : undefined })[0];
+  // The wait for a pending claim ends before our next game; an unreadable
+  // slate or none of our teams left on it waits an hour and reads again
+  // (reserve-hold.ts claimHoldUntil).
+  // Slate unreadable: an hour on every look would never end, so the stretch
+  // is capped (CLAIM_HOLD_UNREAD_MAX_MS). A readable slate with none of our
+  // teams left stays rolling: correct on Monday night and Tuesday.
+  const ourTeams = [...view.active, ...view.reserve].map((e) => e.team);
+  const claimHoldUntil = schedule
+    ? claimSeatDeadline(schedule, ourTeams, now) ?? now + HOUR
+    : Math.min(now + HOUR, deferrals.claimStretchStart(first.playerId, now) + CLAIM_HOLD_UNREAD_MAX_MS);
+  const plan = planReserveActivation({ view, settings: league.settings, cap, railRoster, cfg, rails, keep, heldClaims, canFill, cutNotBefore, now, holdWhy, stashLocked, returnerKickoff: schedule ? hold?.kickoff ?? null : undefined, claimHoldUntil, claimsUnread: pending.unread === true })[0];
   if (!plan) return null;
 
   const intents = deps.intents ?? new DropIntentStore();
   const prefix = `${RESERVE_INTENT_PREFIX}${plan.playerId}:`;
   if (plan.action === "hold") {
     const until = plan.holdUntil ?? now + HOUR;
-    reserveHold = { playerId: plan.playerId, name: plan.name, until, drop: plan.drop?.playerId ?? null };
     // A held cut has no live intent: the two looks start when the hold ends.
     intents.forget(prefix);
+    if (plan.holdFor === "claim") {
+      // The wait for a pending claim (2026-12-09): nothing is written, nothing
+      // is cancelled. Looked at again in ten minutes, so the activation or the
+      // full-roster path follows the claim's outcome at once; logged on the
+      // first look of the stretch and then once an hour.
+      const waits = plan.waitsFor ?? [];
+      reserveHold = { playerId: plan.playerId, name: plan.name, until: Math.min(until, now + LOCK_RETRY_MS), deadline: until, drop: null, why: "claim", claims: waits.flatMap((c) => c.names) };
+      if (deferrals.deferClaimHold(plan.playerId, now, until)) {
+        logEvent("coach", "ir-activate-held", `${plan.name} stays on injured reserve for now: ${plan.reason}`, { player: plan.playerId, until, drop: null, action: "hold", why: "claim", claims: waits.map((c) => ({ transactionId: c.transactionId, adds: c.adds })) });
+      }
+      return plan;
+    }
+    deferrals.claimHoldOver(plan.playerId);
+    reserveHold = { playerId: plan.playerId, name: plan.name, until, drop: plan.drop?.playerId ?? null };
     logEvent("coach", "ir-activate-held", `${plan.name} stays on injured reserve for now: ${plan.reason}`, { player: plan.playerId, until, drop: plan.drop?.playerId ?? null, action: "hold" });
     // Look again within the hour (a tag can change: Out again means no cut
     // at all, a bench man Out means a stash), and at the hold's end.
@@ -536,6 +673,7 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
     return plan;
   }
   reserveHold = null;
+  deferrals.claimHoldOver(plan.playerId);
 
   if (plan.action === "stuck") {
     logEvent("coach", "ir-activate-stuck", plan.reason, { player: plan.playerId });

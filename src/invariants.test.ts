@@ -101,6 +101,27 @@ describe("roster-legal", () => {
     expect(lifted.ok).toBe(false);
     expect(lifted.detail).toContain("no longer IR-eligible: P p16");
   });
+  test("a stale IR waiting for a pending claim to process (2026-12-09) is said, not paged, while the reconciler's next look plus slack is ahead, however far the deadline", () => {
+    const r = roster({ n: 16, reserve: ["p15"], injuries: { p15: "Questionable" } });
+    const deadline = NOW + 3 * 86_400_000;
+    const wait = { playerId: "p15", name: "P p15", until: NOW + 10 * 60_000, deadline, why: "claim" as const, claims: ["Zach Charbonnet"] };
+    const held = byName(evaluateInvariants(input({ reserveHold: wait, pendingClaims: { count: 1, adds: ["9753"] } }, r)));
+    expect(held["roster-legal"]!.ok).toBe(true);
+    expect(held["roster-legal"]!.detail).toContain("P p15 stale on IR, waits for the pending claim for Zach Charbonnet to process (to Sat Sep 26");
+    expect(held["roster-legal"]!.detail).toContain("at the latest); the reconciler looks again by");
+    expect(held["roster-legal"]!.detail).not.toContain("final injury report");
+    // The held claim keeps its seat: fifteen active, one open slot, one claim.
+    expect(held["claim-slots"]!.ok).toBe(true);
+    const noNames = byName(evaluateInvariants(input({ reserveHold: { ...wait, claims: undefined } }, r)))["roster-legal"]!;
+    expect(noNames.detail).toContain("waits for a pending claim to process");
+    // The look is overdue but inside the slack (the window between the claim processing and the next look): ok.
+    const slack = byName(evaluateInvariants(input({ reserveHold: { ...wait, until: NOW - 1 } }, r)))["roster-legal"]!;
+    expect(slack.ok).toBe(true);
+    // Past the slack the reconciler has stopped looking: a fault, the deadline days ahead or not.
+    const past = byName(evaluateInvariants(input({ reserveHold: { ...wait, until: NOW - HOLD_SLACK_MS - 1 } }, r)))["roster-legal"]!;
+    expect(past.ok).toBe(false);
+    expect(past.detail).toContain("no longer IR-eligible: P p15");
+  });
   test("a stale IR whose activation is recorded for a second look (2026-10-15) is said, not paged, while the intent lives", () => {
     const r = roster({ n: 17, reserve: ["p16"], injuries: { p16: "Questionable", p13: "Out" } });
     const open = byName(evaluateInvariants(input({ reserveIntents: [{ playerId: "p16", firstSeen: NOW - 8 * 60_000 }] }, r)))["roster-legal"]!;
