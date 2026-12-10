@@ -20,6 +20,7 @@ import { buildRosterView } from "../analysis/roster-view.ts";
 import { runAgent } from "../agent/runner.ts";
 import { recentEvents } from "../log.ts";
 import { addPost } from "./store.ts";
+import { publishableBody } from "./auto.ts";
 import { logEvent } from "../log.ts";
 
 const type = (process.argv[2] ?? "draft").toLowerCase();
@@ -58,7 +59,7 @@ const VOICE =
   "anything outside fantasy. Be hardest on yourself: if you left points on the bench or a trade you made looks " +
   "bad now, say so first and without excuses. A few short paragraphs, no headers, no bullet lists.";
 
-interface Generated { title: string; body: string; week?: number }
+interface Generated { title: string; res: { text: string; error?: string | null }; week?: number }
 
 async function draftRecap(): Promise<Generated> {
   const draftId = arg ?? config.draftId;
@@ -94,7 +95,7 @@ async function draftRecap(): Promise<Generated> {
     `do differently, and grade yourself honestly. ${NO_STRATEGY}`;
   const res = await runAgent({ prompt });
   const title = `Draft recap, ${new Date().toLocaleDateString("en-NZ", { day: "numeric", month: "long", year: "numeric" })}`;
-  return { title, body: res.error ? `(Could not generate: ${res.error})` : res.text };
+  return { title, res };
 }
 
 async function weekReview(): Promise<Generated> {
@@ -237,11 +238,17 @@ async function weekReview(): Promise<Generated> {
     `next week and who you draw.\n\n${VOICE}\n\n${NO_STRATEGY}`;
   const res = await runAgent({ prompt });
   const title = `Week ${week} review`;
-  return { title, body: res.error ? `(Could not generate: ${res.error})` : res.text, week };
+  return { title, res, week };
 }
 
 const out = type === "week" ? await weekReview() : await draftRecap();
-const { title, body } = out;
+const { title } = out;
+const pub = publishableBody(out.res);
+if (!pub.ok) {
+  console.error(`[blog] nothing published for "${title}": ${pub.reason}`);
+  process.exit(1);
+}
+const body = pub.body;
 const week = out.week;
 const date = new Date().toISOString();
 const slug = slugify(`${type}-${title}-${date.slice(0, 10)}`);

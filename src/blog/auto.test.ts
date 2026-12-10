@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { weekSettled, shouldPublish, reviewableWeek, maybePublishWeekly } from "./auto.ts";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { weekSettled, shouldPublish, reviewableWeek, maybePublishWeekly, publishableBody, resetBlogBackoff, RETRY_MS } from "./auto.ts";
 import type { BlogPost } from "./store.ts";
 
 const HOUR = 3_600_000;
@@ -50,7 +50,25 @@ describe("reviewableWeek", () => {
   });
 });
 
+describe("publishableBody", () => {
+  test("an errored run is not publishable, and the error never becomes the body", () => {
+    const r = publishableBody({ text: "", error: "claude exited 137" });
+    expect(r).toEqual({ ok: false, reason: "claude exited 137" });
+  });
+  test("an error wins even when text is present", () => {
+    expect(publishableBody({ text: "partial", error: "claude exited 137" }).ok).toBe(false);
+  });
+  test("empty or whitespace text is not publishable", () => {
+    expect(publishableBody({ text: "" }).ok).toBe(false);
+    expect(publishableBody({ text: " \n\t " }).ok).toBe(false);
+  });
+  test("real text is published as is", () => {
+    expect(publishableBody({ text: "Week 12 was bad." })).toEqual({ ok: true, body: "Week 12 was bad." });
+  });
+});
+
 describe("maybePublishWeekly", () => {
+  beforeEach(resetBlogBackoff);
   const deps = (over: Partial<Parameters<typeof maybePublishWeekly>[0]> = {}) => {
     const calls: number[] = [];
     return {
@@ -86,5 +104,21 @@ describe("maybePublishWeekly", () => {
     const { calls, deps: d } = deps({ now: 12 * HOUR });
     expect(await maybePublishWeekly(d)).toBeNull();
     expect(calls).toEqual([]);
+  });
+  test("after a failed run, a pass 90 s later does not spawn another", async () => {
+    const calls: number[] = [];
+    const { deps: d } = deps({ run: async (w: number) => { calls.push(w); return 137; } });
+    expect(await maybePublishWeekly(d)).toBeNull();
+    expect(await maybePublishWeekly({ ...d, now: d.now + 90_000 })).toBeNull();
+    expect(calls).toEqual([1]);
+  });
+  test("a pass past the backoff tries again, and a success returns the week", async () => {
+    let code = 137;
+    const calls: number[] = [];
+    const { deps: d } = deps({ run: async (w: number) => { calls.push(w); return code; } });
+    expect(await maybePublishWeekly(d)).toBeNull();
+    code = 0;
+    expect(await maybePublishWeekly({ ...d, now: d.now + RETRY_MS + 60_000 })).toBe(1);
+    expect(calls).toEqual([1, 1]);
   });
 });

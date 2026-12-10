@@ -23,6 +23,10 @@ import { gameOff } from "../sleeper/rules.ts";
  *  Six hours clears a full game plus the stat corrections that follow it. */
 export const SETTLE_MS = Number(process.env.BLOG_SETTLE_MS ?? 6 * 60 * 60 * 1000);
 
+/** After a failed run for a week, no new attempt for that week for this long.
+ *  Each attempt spawns a full model run and the poll fires every 90 seconds. */
+export const RETRY_MS = Number(process.env.BLOG_RETRY_MS ?? 60 * 60 * 1000);
+
 export interface WeekGame { status: string; startTime: number }
 
 // #region pure
@@ -69,6 +73,23 @@ export function reviewableWeek(currentWeek: number): number {
   return Math.max(0, currentWeek - 1);
 }
 
+// #region failure backoff
+// Week -> time of the last failed run. Module memory: a daemon restart clears it,
+// which at worst costs one extra attempt.
+const lastFailure = new Map<number, number>();
+
+/** Test hook: forget every recorded failure. */
+export function resetBlogBackoff(): void { lastFailure.clear(); }
+// #endregion
+
+/** What a generator run produced: the post body to publish, or the reason to
+ *  publish nothing. An error or blank text must never become a post body. */
+export function publishableBody(res: { text: string; error?: string | null }): { ok: true; body: string } | { ok: false; reason: string } {
+  if (res.error) return { ok: false, reason: res.error };
+  if (!res.text || !res.text.trim()) return { ok: false, reason: "empty text" };
+  return { ok: true, body: res.text };
+}
+
 export interface PublishDeps {
   now?: number;
   posts: () => BlogPost[];
@@ -86,13 +107,16 @@ export async function maybePublishWeekly(deps: PublishDeps): Promise<number | nu
   if (hasWeekPost(week, posts)) return null; // cheap exit before any network call
   const games = await (deps.games ?? weekGames)(week);
   if (!shouldPublish(week, games, posts, now)) return null;
+  const failedAt = lastFailure.get(week);
+  if (failedAt !== undefined && now - failedAt < RETRY_MS) return null;
 
   console.log(`[blog] week ${week} is final; writing the review.`);
   const code = await deps.run(week);
   if (code !== 0) {
-    // Not alerted and not retried this pass: the next poll tries again, and a
-    // missing blog post costs nothing that matters.
-    console.error(`[blog] week ${week} review exited ${code}; retrying on a later poll`);
+    // Not alerted. No post exists, so a later poll retries, but only after
+    // RETRY_MS: every attempt is a full model run.
+    lastFailure.set(week, now);
+    console.error(`[blog] week ${week} review exited ${code}; retrying after ${Math.round(RETRY_MS / 60000)} min`);
     logEvent("coach", "blog-failed", `Week ${week} review failed to generate (exit ${code}).`, { week, code });
     return null;
   }
