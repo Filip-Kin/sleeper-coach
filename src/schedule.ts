@@ -88,8 +88,8 @@ export interface Job {
 }
 
 // Human-readable day for a job's dow, for the boot banner and logs. dow -1 means
-// "every day" (see the engineer job), which the raw ["Sun",...][dow] lookup rendered
-// as "undefined 03:30 ET"; render it as "daily" and any weekday by name.
+// "every day" (pickem-slate, news-refresh and others), which the raw ["Sun",...][dow] lookup rendered
+// as "undefined 09:00 ET"; render it as "daily" and any weekday by name.
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export function dayLabel(job: Job): string {
   return job.dow === -1 ? "daily" : WEEKDAYS[job.dow] ?? "?";
@@ -222,15 +222,6 @@ const HOUR = 60 * MIN;
 
 // The weekly locks. Times are Eastern because the NFL schedule is.
 export const JOBS: Job[] = [
-  {
-    // Hourly would be wasteful and nightly too slow to matter, so it runs twice a
-    // day: once in the small hours when nothing else is competing for the shared
-    // browser, and once in the early evening so a request filed during a Sunday
-    // does not wait until Monday. Requests are also filed automatically, so this
-    // is the loop that makes the system self-repairing rather than a manual tool.
-    name: "engineer", dow: -1, hour: 3, minute: 30, maxLateMs: 12 * HOUR,
-    why: "Drains the improvement queue. Daily, off-peak, and late-tolerant because it writes no game state.",
-  },
   {
     name: "lineup-thursday", dow: 4, hour: 16, minute: 0, maxLateMs: 4 * HOUR,
     why: "Thursday Night Football kicks off 20:15 ET, so 16:00 leaves four hours and the late window closes before kickoff.",

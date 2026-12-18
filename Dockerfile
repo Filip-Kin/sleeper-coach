@@ -1,4 +1,4 @@
-# The coach image: Bun plus git (the in-container engineer clones and commits)
+# The coach image: Bun plus git
 # and curl (the Claude CLI installer). Nothing else. Until 2026-09-09 this was
 # the Playwright image with Brave, Xvfb, x11vnc and noVNC on top, because the
 # Sleeper session lived in a headed browser. Every Sleeper action is now a

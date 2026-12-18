@@ -3,7 +3,7 @@
 // A job is recorded as handled the moment it STARTS, not when it finishes. A
 // redeploy that kills the container mid-run used to leave no row, so the new
 // container found the occurrence unhandled and ran the job again: a second
-// lineup write, a second claim, a second engineer pass. Now the row goes in
+// lineup write, a second claim. Now the row goes in
 // first with finished = 0, and boot reports any row still unfinished once,
 // without re-running it. Retrying a half-applied roster write is worse than
 // missing one lock.

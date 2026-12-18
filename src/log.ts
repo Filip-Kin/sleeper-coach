@@ -1,9 +1,9 @@
 import { appendFileSync, mkdirSync, readFileSync, existsSync } from "node:fs";
 import { dirname } from "node:path";
 
-// One durable, append-only activity log both agents write to. It's the record
-// of everything the coach and the engineer do — decisions, reasoning, picks,
-// trades, improvement requests, code changes — for observability and for the
+// One durable, append-only activity log the coach writes to. It's the record
+// of everything the coach does — decisions, reasoning, picks,
+// trades — for observability and for the
 // public spectacle. JSONL so it's trivially streamable to the dashboard and
 // publishable.
 
@@ -18,8 +18,8 @@ import { ACTIVITY_LOG as LOG_PATH, REASONING_LOG as REASONING_PATH } from "./pat
 
 export interface ActivityEvent {
   ts: string;
-  actor: "coach" | "engineer" | "daemon" | "system";
-  type: string; // e.g. draft-pick, plan, lineup, trade-eval, improve-request, code-change
+  actor: "coach" | "daemon" | "system";
+  type: string; // e.g. draft-pick, plan, lineup, trade-eval
   summary: string;
   detail?: unknown;
 }

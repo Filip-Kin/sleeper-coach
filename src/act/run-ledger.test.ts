@@ -24,8 +24,8 @@ describe("RunLedger", () => {
   test("a finished job is not interrupted", () => {
     const db = new Database(":memory:");
     const l = new RunLedger(db);
-    l.markStarted("engineer", 7);
-    l.markFinished("engineer", 7);
+    l.markStarted("lineup-sunday", 7);
+    l.markFinished("lineup-sunday", 7);
     expect(new RunLedger(db).interrupted()).toEqual([]);
   });
   test("an existing table without the new columns is upgraded", () => {

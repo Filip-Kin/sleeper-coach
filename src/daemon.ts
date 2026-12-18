@@ -172,10 +172,6 @@ const lastRunOf = (job: string): number => runs.lastRunOf(job);
 // WAIVERS_LIVE=0 turns writes off entirely without a deploy.
 const waiversLive = (process.env.WAIVERS_LIVE ?? "1") !== "0";
 const JOB_COMMAND: Record<string, string[]> = {
-  // The engineer runs on the same containerized schedule as the coaching. Filip:
-  // "I want to be hands off after today. The engineer should handle all
-  // engineering. The bot should handle all coaching."
-  "engineer": ["bun", "run", "src/engineer/engineer-run.ts"],
   "lineup-thursday": ["bun", "run", "src/act/lineup-run.ts", "--live", "--refresh"],
   "lineup-sunday": ["bun", "run", "src/act/lineup-run.ts", "--live", "--refresh"],
   "inactive-sunday": ["bun", "run", "src/act/lineup-run.ts", "--live", "--refresh"],

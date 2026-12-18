@@ -57,7 +57,6 @@
   .act-head { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
   .badge { text-transform: uppercase; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: var(--panel2); }
   .badge.coach { color: #0b0c10; background: var(--accent); }
-  .badge.engineer { color: #0b0c10; background: var(--warn); }
   .badge.daemon, .badge.system { color: var(--muted); }
   .act-type { font-family: var(--mono); }
   .act-time { margin-left: auto; }
@@ -316,7 +315,7 @@ document.querySelectorAll(".tabs button[data-tab]").forEach(b => b.addEventListe
 }));
 
 // #region live activity stream (SSE tail of the activity log)
-// Everything the coach and engineer log lands here in real time: plans, picks,
+// Everything the coach logs lands here in real time: plans, picks,
 // board reads, errors, so the draft is watchable live, not just in hindsight.
 const seenKeys = new Set();
 function evKey(ev){ return ev.ts + "|" + ev.type + "|" + (ev.summary || (ev.text||"").slice(0,50)); }
@@ -378,7 +377,7 @@ async function renderActivity() {
       return `<div class="act"><div class="act-head"><span class="badge ${e.actor}">${e.actor}</span>`
         + `<span class="act-type">${escapeHtml(e.type)}</span><span class="act-time">${t}</span></div>`
         + `<div class="act-sum">${escapeHtml(e.summary)}</div>${reason}</div>`;
-    }).join("") : "<p style='color:var(--muted);padding:14px'>No activity yet. The coach and engineer log everything here.</p>";
+    }).join("") : "<p style='color:var(--muted);padding:14px'>No activity</p>";
   } catch (e) { $("#tab-activity").innerHTML = "<p style='color:var(--bad);padding:14px'>activity error</p>"; }
 }
 
