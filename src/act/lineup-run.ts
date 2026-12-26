@@ -30,7 +30,7 @@ import { assertWritesAllowed, freezeState, failureExitCode } from "../killswitch
 import { tokenGql, updateStarters, currentStarters } from "../league/api.ts";
 import { leagueRosters } from "../sleeper/graphql.ts";
 import { staleReserve } from "../sleeper/rules.ts";
-import { overlayRosterStatus, lockedPlayerIds, cachedTeamKickoffs, planLineup, liveQuestionable } from "./lineup-guard.ts";
+import { overlayRosterStatus, lockedPlayerIds, cachedTeamKickoffs, planLineup, liveQuestionable, loadReportedOut } from "./lineup-guard.ts";
 import { logEvent } from "../log.ts";
 import { sendAlert, sendAlertOnce } from "../alert.ts";
 
@@ -136,7 +136,8 @@ async function main(): Promise<void> {
   const onSite = await currentStarters(tokenGql(), week, mine.starters ?? [], rosterId, leagueId);
   // Same plan the 90 s guard makes, late-game hedge included, or the two
   // writers would undo each other inside the hedge window.
-  const plan = planLineup(onSite, candidates, slots, locked, undefined, { kickoffs, now: Date.now(), questionable: liveQuestionable(mine) });
+  const now = Date.now();
+  const plan = planLineup(onSite, candidates, slots, locked, undefined, { kickoffs, now, questionable: liveQuestionable(mine), reportedOut: await loadReportedOut(week, now), week });
   const byId = new Map(candidates.map((p) => [p.playerId, p]));
   const chosen = plan.ids.map((id) => byId.get(id) ?? null);
   const total = chosen.reduce((sum, p) => sum + (p?.points ?? 0), 0);

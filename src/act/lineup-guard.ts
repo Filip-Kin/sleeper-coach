@@ -33,6 +33,7 @@ import { logEvent } from "../log.ts";
 import { sendAlert, sendAlertOnce } from "../alert.ts";
 import { config } from "../config.ts";
 import { buildRosterView } from "../analysis/roster-view.ts";
+import { loadInjuryReports, reportedOutThisWeek } from "../data/injury-report.ts";
 
 import { KICKOFF_CACHE } from "../paths.ts";
 import { FailureLedger, classifyLineupRefusal } from "./failure-ledger.ts";
@@ -94,18 +95,33 @@ function canonical(ids: string[], slots: string[]): string {
  *  (zero when there is none). Nothing else changes: with a later replacement
  *  available the expected score is at least the replacement's, so the player
  *  with the higher projection still starts, and outside the window, or with
- *  no kickoff table, the plan is the plain one. */
+ *  no kickoff table, the plan is the plain one.
+ *
+ *  A starter our own injury report rules out for the week (reportedOut) is
+ *  hedged the same way at REPORTED_OUT_PLAY_PROB, however far off his kickoff
+ *  is, unless a live Questionable tag within HEDGE_HORIZON_MS of it says it is
+ *  a game-time call. A man so ruled out is never the replacement or fallback. 2026-12-24: Sleeper cleared Evans at the week roll,
+ *  and his replacements locked on the bench the night before he was flagged. */
 export interface LateHedge {
   kickoffs: Map<string, number>; now: number; pPlay?: number;
   /** Ids the LIVE roster read flags Questionable. When given, only these are
    *  hedged: a candidate's status can come from the projection row, which is
    *  older than the roster's player_map. */
   questionable?: Set<string>;
+  /** playerId -> return week or null, from our injury reports
+   *  (reportedOutThisWeek). A live Questionable tag near his kickoff outranks it. */
+  reportedOut?: Map<string, number | null>;
+  /** The week being set, named in the reason when there is no return week. */
+  week?: number;
 }
 /** Share of Questionable players who play. Roughly three in four across the
  *  league in recent seasons; the tag that reaches game day is the one that
  *  survived the final injury report. */
 export const Q_PLAY_PROB = ((v) => (Number.isFinite(v) && v > 0 && v < 1 ? v : 0.75))(Number(process.env.LINEUP_Q_PLAY_PROB ?? "0.75"));
+/** One reliable report says he misses the week. Such a report is wrong now and
+ *  then, and with no later cover a small alternative must not replace him;
+ *  break-even in the 2026-12-24 case was 0.26. */
+export const REPORTED_OUT_PLAY_PROB = 0.15;
 /** Inactives are published 90 minutes before kickoff. */
 const INACTIVES_LEAD_MS = 90 * 60_000;
 /** Sleeper's status and our 90 s poll need time to turn an inactive list into
@@ -123,23 +139,36 @@ function shareSlot(a: LineupPlayer, b: LineupPlayer, slotLabels: string[]): bool
   return slotLabels.some((s) => SLOT_ELIGIBILITY[s]?.has(a.position) && SLOT_ELIGIBILITY[s]?.has(b.position));
 }
 
-/** Expected points for each Questionable player the hedge applies to, among
- *  the players the first solve would start. `free` carries solver points;
- *  `real` gives the projection. Pure. */
+const kickoffOf = (x: LineupPlayer, hedge: LateHedge): number | undefined => hedge.kickoffs.get((x as LineupPlayer & { team?: string }).team ?? "");
+/** Questionable on the live roster; a stale projection row does not count. */
+const liveTagged = (x: LineupPlayer, hedge: LateHedge): boolean => isQuestionable(x) && (!hedge.questionable || hedge.questionable.has(x.playerId));
+/** In our reports, and not under a game-time tag: a Questionable close to his
+ *  own kickoff is newer than the report, one further off is not. */
+function isReportedOut(x: LineupPlayer, hedge: LateHedge): boolean {
+  if (!hedge.reportedOut?.has(x.playerId)) return false;
+  const k = kickoffOf(x, hedge);
+  return !(liveTagged(x, hedge) && k !== undefined && k - hedge.now <= HEDGE_HORIZON_MS);
+}
+
+/** Expected points for each Questionable or reported-out player the hedge
+ *  applies to, among the players the first solve would start. `real` gives the
+ *  projection. `reported` is set for a reported-out man: his return week, or
+ *  null when the report only says out this week. Pure. */
 function hedgedPoints(
   starters: LineupPlayer[], bench: LineupPlayer[], real: Map<string, number>, slotLabels: string[], hedge: LateHedge,
-): Map<string, { points: number; before: string; forcing: string[] }> {
-  const out = new Map<string, { points: number; before: string; forcing: string[] }>();
+): Map<string, { points: number; before: string; forcing: string[]; reported?: number | null }> {
+  const out = new Map<string, { points: number; before: string; forcing: string[]; reported?: number | null }>();
   const p = hedge.pPlay ?? Q_PLAY_PROB;
   if (!(p >= 0 && p < 1)) return out;
-  const kick = (x: LineupPlayer): number | undefined => hedge.kickoffs.get((x as LineupPlayer & { team?: string }).team ?? "");
+  const kick = (x: LineupPlayer): number | undefined => kickoffOf(x, hedge);
   const playable = bench.filter((b) => availabilityOf(b).available && (real.get(b.playerId) ?? 0) > 0);
   for (const q of starters) {
-    if (!isQuestionable(q) || (hedge.questionable && !hedge.questionable.has(q.playerId))) continue;
+    const reported = isReportedOut(q, hedge) ? hedge.reportedOut?.get(q.playerId) : undefined;
+    if (reported === undefined && !liveTagged(q, hedge)) continue;
     const kq = kick(q);
-    if (kq === undefined || kq <= hedge.now || kq - hedge.now > HEDGE_HORIZON_MS) continue;
+    if (kq === undefined || kq <= hedge.now || (reported === undefined && kq - hedge.now > HEDGE_HORIZON_MS)) continue;
     const decided = kq - INACTIVES_LEAD_MS + REACT_MS; // when a scratch can first be acted on
-    const alts = playable.filter((b) => shareSlot(q, b, slotLabels));
+    const alts = playable.filter((b) => !isReportedOut(b, hedge) && shareSlot(q, b, slotLabels));
     // An alternative about to lock, before his status can be acted on.
     const forcing = alts.filter((b) => { const kb = kick(b); return kb !== undefined && kb > hedge.now && kb - hedge.now <= HEDGE_WINDOW_MS && kb < decided; });
     if (!forcing.length) continue;
@@ -148,7 +177,8 @@ function hedgedPoints(
     const later = alts.filter((b) => !isQuestionable(b) && (kick(b) ?? Number.POSITIVE_INFINITY) >= decided).sort((a, b) => (real.get(b.playerId) ?? 0) - (real.get(a.playerId) ?? 0))[0];
     const own = real.get(q.playerId) ?? 0;
     const first = forcing.sort((a, b) => kick(a)! - kick(b)!)[0]!;
-    out.set(q.playerId, { points: p * own + (1 - p) * (later ? real.get(later.playerId) ?? 0 : 0), before: first.name, forcing: forcing.map((b) => b.playerId) });
+    const play = reported === undefined ? p : REPORTED_OUT_PLAY_PROB;
+    out.set(q.playerId, { points: play * own + (1 - play) * (later ? real.get(later.playerId) ?? 0 : 0), before: first.name, forcing: forcing.map((b) => b.playerId), reported });
   }
   return out;
 }
@@ -187,24 +217,28 @@ export function planLineup(current: string[], candidates: LineupPlayer[], slots:
   // 2. Solve the slots that are still open with the players that can move.
   const freeSlots = freeIdx.map((i) => slots[i]!);
   let solved = solveLineup(free, freeSlots);
-  // 2b. The late-game hedge (see LateHedge): re-solve with a Questionable
-  //     starter at his expected score when his replacements are about to lock.
+  // 2b. The late-game hedge (see LateHedge): re-solve with a Questionable or
+  //     reported-out starter at his expected score when his replacements are about to lock.
   //     The re-solve is kept only when it starts someone new and everyone it
   //     brings in is a player about to lock. The hedge exists to decide about
   //     HIM before he is gone; a replacement who kicks off later can wait for
   //     his own window, and taking him now is undone the moment the locking
   //     player locks (reviewer's replay: bench, restore, bench again). A
   //     re-solve that only trades seats among the same starters is no decision.
-  const hedged = new Map<string, { points: number; before: string }>();
+  const hedged = new Map<string, { points: number; before: string; reported?: number | null }>();
   if (hedge) {
     const real = new Map(candidates.map((p) => [p.playerId, p.points]));
     const found = hedgedPoints(solved.starters, solved.bench, real, freeSlots, hedge);
     if (found.size) {
+      const before = new Set(solved.starters.map((p) => p.playerId));
       const again = solveLineup(free.map((p) => {
         const h = found.get(p.playerId);
-        return h ? { ...p, points: h.points + (margin > 0 && starting.has(p.playerId) ? margin : 0) } : p;
+        // A reported-out man off the first solve is no pick of this one.
+        if (!h && !before.has(p.playerId) && isReportedOut(p, hedge)) return { ...p, points: 0 };
+        // No incumbent margin for a reported-out man: the choice is between
+        // the locking replacement and the later one, neither the incumbent.
+        return h ? { ...p, points: h.points + (h.reported === undefined && margin > 0 && starting.has(p.playerId) ? margin : 0) } : p;
       }), freeSlots);
-      const before = new Set(solved.starters.map((p) => p.playerId));
       const incoming = again.starters.filter((p) => !before.has(p.playerId)).map((p) => p.playerId);
       const mayComeIn = new Set([...found.values()].flatMap((h) => h.forcing));
       if (incoming.length && incoming.every((id) => mayComeIn.has(id))) {
@@ -258,7 +292,11 @@ export function planLineup(current: string[], candidates: LineupPlayer[], slots:
     const slot = slots[ids.indexOf(inn)] ?? slots[site.indexOf(out)] ?? "";
     const h = out ? hedged.get(out) : undefined;
     const reason = out
-      ? why.get(out) ?? (h ? `Questionable, expected ${h.points.toFixed(1)}; no replacement is left once ${h.before} locks` : active.has(out) ? "outscored" : "not on the active roster")
+      ? why.get(out) ?? (h
+        ? h.reported === undefined
+          ? `Questionable, expected ${h.points.toFixed(1)}; no replacement is left once ${h.before} locks`
+          : `injury report: ${h.reported === null ? hedge?.week === undefined ? "out this week" : `out week ${hedge.week}` : `back week ${h.reported}`}; no better replacement is left once ${h.before} locks`
+        : active.has(out) ? "outscored" : "not on the active roster")
       : "open slot";
     swaps.push({ slot, out: out ? label(out) : "(empty)", in: inn ? label(inn) : "(empty)", why: reason });
   }
@@ -365,6 +403,17 @@ export async function cachedTeamKickoffs(currentWeek?: number): Promise<Map<stri
   return parseTeamKickoffs(await readKickoffCache(week));
 }
 
+/** The hedge's reported-out men, for both lineup writers. The store is a local
+ *  file; any failure means none, which is the plan without it. */
+export async function loadReportedOut(week: number, now: number): Promise<Map<string, number | null>> {
+  try {
+    return reportedOutThisWeek((await loadInjuryReports()).reports, week, now);
+  } catch (err) {
+    console.error(`[lineup-guard] injury reports unreadable: ${err instanceof Error ? err.message : String(err)}`);
+    return new Map();
+  }
+}
+
 // League slots and scoring change once a season; cache them for an hour.
 let leagueCache: { at: number; slots: string[]; scoring: ScoringSettings; settings: Settings } | null = null;
 async function leagueShape(): Promise<{ slots: string[]; scoring: ScoringSettings; settings: Settings }> {
@@ -461,7 +510,7 @@ export async function runLineupGuard(deps: GuardDeps): Promise<LineupPlan | null
   // what the app shows too. The roster array can disagree with it (see
   // matchupLegStarters) and did on 2026-09-23.
   const onSite = await currentStarters(tokenGql(), week, mine.starters ?? []);
-  const plan = planLineup(onSite, candidates, slots, locked, SWAP_MARGIN, { kickoffs, now, questionable: liveQuestionable(mine) });
+  const plan = planLineup(onSite, candidates, slots, locked, SWAP_MARGIN, { kickoffs, now, questionable: liveQuestionable(mine), reportedOut: await loadReportedOut(week, now), week });
   guardLook = { at: now, activeIds: [...view.activeIds], reserveIds: [...view.reserveIds], starters: [...onSite] };
   if (plan.hold) {
     if (now - holdLogged > NOTICE_MS) {

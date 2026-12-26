@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { planLineup, parseTeamKickoffs, overlayRosterStatus, lockedPlayerIds, kickoffCacheIsCurrent, readKickoffCache, cachedTeamKickoffs } from "./lineup-guard.ts";
+import { planLineup, parseTeamKickoffs, overlayRosterStatus, lockedPlayerIds, kickoffCacheIsCurrent, readKickoffCache, cachedTeamKickoffs, loadReportedOut, REPORTED_OUT_PLAY_PROB } from "./lineup-guard.ts";
 import { KICKOFF_CACHE } from "../paths.ts";
+import { INJURY_PATH } from "../data/injury-report.ts";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { LineupPlayer } from "../analysis/lineup.ts";
@@ -440,3 +441,142 @@ describe("planLineup: the same ten men in other slots is the same lineup", () =>
     expect(plan.swaps.map((s) => s.why)).toEqual(["not on the active roster"]);
   });
 });
+
+// #region a starter our own injury report rules out
+// Week 16, 2026-12-24: Sleeper cleared Evans's Out at the week roll (status
+// blank) while our report had him back in week 17. Smith and Collins locked on
+// the bench at 20:15, and Friday's Out left only Douglas.
+describe("planLineup: a blank-status starter our injury report rules out", () => {
+  const T = (s: string) => Date.parse(s);
+  const SLOTS10 = ["QB", "RB", "RB", "WR", "WR", "TE", "FLEX", "FLEX", "K", "DEF"];
+  const SITE = ["4046", "8151", "4034", "11635", "2216", "10859", "9224", "13345", "7839", "PIT"];
+  const SUN = 1798394400000, SUN_LATE = 1798406700000, THU = 1798161300000;
+  const kickoffs = new Map([
+    ["TB", SUN], ["ATL", SUN], ["LAC", SUN], ["MIA", SUN], ["CAR", SUN], ["PIT", SUN],
+    ["SF", SUN_LATE], ["KC", SUN_LATE], ["HOU", THU], ["PHI", THU],
+    ["BUF", 1798234200000], ["DEN", 1798234200000], ["CIN", 1798320600000], ["IND", 1798320600000],
+    ["NYG", 1798506900000], ["DET", 1798506900000],
+  ]);
+  const M = (id: string, pos: string, team: string, pts: number, inj: string | null = null) => P(id, pos, pts, inj, { team });
+  const week16 = (evans: string | null = null) => [
+    M("4046", "QB", "KC", 17.56), M("8151", "RB", "KC", 19.04), M("4034", "RB", "SF", 18.95),
+    M("11635", "WR", "LAC", 14.44), M("2216", "WR", "SF", 14.17, evans), M("10859", "TE", "DET", 10.78),
+    M("9224", "RB", "CIN", 14.03), M("13345", "RB", "DEN", 14.0), M("7839", "K", "CIN", 10.65), M("PIT", "DEF", "PIT", 6.58),
+    M("7525", "WR", "PHI", 12.5), M("7569", "WR", "HOU", 13.4), M("13296", "WR", "MIA", 11.9),
+  ];
+  const NOW = T("2026-12-25T00:45:00Z"); // Thu 19:45 ET
+  const out = new Map([["2216", 17]]);
+  const plan16 = (now = NOW, evans: string | null = null, reportedOut: Map<string, number> | undefined = out) =>
+    planLineup(SITE, week16(evans), SLOTS10, lockedPlayerIds(week16() as never, kickoffs, now), 1, { kickoffs, now, reportedOut, questionable: new Set(evans === "Questionable" ? ["2216"] : []) });
+
+  test("the real case: Collins comes in for Evans before he locks, and the reason names the report", () => {
+    const plan = plan16();
+    expect(plan.changed).toBe(true);
+    expect(plan.ids).toContain("7569");
+    expect(plan.ids).not.toContain("2216");
+    expect(plan.ids).not.toContain("7525");
+    expect(plan.swaps).toEqual([{ slot: "WR", out: "P2216 14.2", in: "P7569 13.4", why: "injury report: back week 17; no better replacement is left once P7525 locks" }]);
+  });
+  test("the next polls and the lock leave it alone", () => {
+    let cur = SITE, writes = 0;
+    for (let t = NOW; t <= T("2026-12-25T02:00:00Z"); t += 90_000) {
+      const plan = planLineup(cur, week16(), SLOTS10, lockedPlayerIds(week16() as never, kickoffs, t), 1, { kickoffs, now: t, reportedOut: out });
+      if (plan.changed) { writes++; cur = plan.ids; }
+    }
+    expect(writes).toBe(1);
+    expect(cur).toContain("7569");
+  });
+  test("no report, reportedOut absent or empty: today's plan, Evans stays", () => {
+    expect(planLineup(SITE, week16(), SLOTS10, new Set(), 1, { kickoffs, now: NOW }).changed).toBe(false);
+    expect(plan16(NOW, null, new Map()).changed).toBe(false);
+    expect(plan16(NOW, null, new Map([["7525", 17]])).changed).toBe(false);
+  });
+  test("no alternative about to lock (Thu 12:00 ET): nothing is decided", () => {
+    expect(plan16(T("2026-12-24T17:00:00Z")).changed).toBe(false);
+  });
+  test("a Questionable tag 68 h from his kickoff does not switch the report off", () => {
+    const plan = plan16(NOW, "Questionable");
+    expect(plan.ids).toContain("7569");
+    expect(plan.ids).not.toContain("2216");
+    expect(plan.swaps.map((s) => s.why).join(" ")).toContain("injury report: back week 17");
+  });
+  test("inside 36 h of his kickoff the tag outranks the report: the Questionable path's plan", () => {
+    const near = new Map(kickoffs).set("SF", NOW + 20 * 3_600_000);
+    const run = (reportedOut: Map<string, number>) =>
+      planLineup(SITE, week16("Questionable"), SLOTS10, lockedPlayerIds(week16() as never, near, NOW), 1, { kickoffs: near, now: NOW, reportedOut, questionable: new Set(["2216"]) });
+    expect(run(out)).toEqual(run(new Map()));
+    expect(run(out).changed).toBe(false);
+  });
+
+  // The defect file's shape: A blank status, B locks in 30 minutes, C Sunday.
+  const shape = (b: number) => [M("A", "WR", "SF", 14.2), M("B", "WR", "PHI", b), M("C", "WR", "MIA", 11.9)];
+  const planShape = (b: number) => planLineup(["A"], shape(b), ["WR"], new Set(), 1, { kickoffs, now: NOW, reportedOut: new Map([["A", 17]]) });
+  test("the healthy man about to lock starts", () => {
+    expect(planShape(12.5).ids).toEqual(["B"]);
+  });
+  // He is valued at a small chance of playing, not none: a report is wrong now
+  // and then, and with no later cover a small body must not replace him.
+  const alone = (b: number) => planLineup(["A"], [M("A", "WR", "SF", 14.2), M("B", "WR", "PHI", b)], ["WR"], new Set(), 1, { kickoffs, now: NOW, reportedOut: new Map([["A", 17]]) });
+  test("no later cover: a 2.0 body does not take his seat, a 9.0 body does", () => {
+    expect(REPORTED_OUT_PLAY_PROB).toBe(0.15);
+    expect(alone(2.0).changed).toBe(false);
+    expect(alone(9.0).ids).toEqual(["B"]);
+  });
+  test("a locking man below the later fallback does not displace him: no write", () => {
+    expect(planShape(11.0).changed).toBe(false);
+  });
+
+  // A man our report rules out is no body in the hedge: not the replacement,
+  // not the fallback, not a pick of the re-solve.
+  const solo = (rs: ReturnType<typeof M>[], reportedOut: Map<string, number | null>, extra: { questionable?: Set<string>; week?: number } = {}) =>
+    planLineup(["A"], rs, ["WR"], new Set(), 1, { kickoffs, now: NOW, reportedOut, ...extra });
+  test("a reported-out man about to lock does not come in: the healthy one does", () => {
+    const rs = [M("A", "WR", "SF", 14.2), M("C", "WR", "PHI", 12.5), M("B", "WR", "HOU", 12.0), M("D", "WR", "MIA", 11.0)];
+    expect(solo(rs, new Map([["A", 17], ["C", 17]])).ids).toEqual(["B"]);
+  });
+  test("the only man about to lock is reported out too: no write", () => {
+    expect(solo([M("A", "WR", "SF", 14.2), M("C", "WR", "PHI", 12.5)], new Map([["A", 17], ["C", 17]])).changed).toBe(false);
+  });
+  test("a reported-out man kicking off later is no pick of the re-solve", () => {
+    const rs = [M("A", "WR", "SF", 14.2), M("B", "WR", "PHI", 11.0), M("C", "WR", "MIA", 11.9)];
+    expect(solo(rs, new Map([["A", 17], ["C", 18]])).ids).toEqual(["B"]);
+  });
+  test("a stale row Questionable the live roster does not carry takes the report path", () => {
+    const rs = [M("A", "WR", "SF", 14.2, "Questionable"), M("B", "WR", "PHI", 12.5), M("C", "WR", "MIA", 11.9)];
+    const plan = solo(rs, new Map([["A", 17]]), { questionable: new Set() });
+    expect(plan.ids).toEqual(["B"]);
+    expect(plan.swaps[0]?.why).toBe("injury report: back week 17; no better replacement is left once PB locks");
+  });
+  test("no return week, only out this week: the reason says so", () => {
+    const rs = [M("A", "WR", "SF", 14.2), M("B", "WR", "PHI", 12.5), M("C", "WR", "MIA", 11.9)];
+    const plan = solo(rs, new Map([["A", null]]), { week: 16 });
+    expect(plan.ids).toEqual(["B"]);
+    expect(plan.swaps[0]?.why).toBe("injury report: out week 16; no better replacement is left once PB locks");
+  });
+});
+// #endregion
+
+// #region the store the writers read
+describe("loadReportedOut: an unusable store changes nothing", () => {
+  const NOW = Date.parse("2026-12-25T00:45:00Z");
+  const scratch = () => { expect(INJURY_PATH).toContain("sleeper-coach-test"); mkdirSync(dirname(INJURY_PATH), { recursive: true }); rmSync(INJURY_PATH, { force: true }); };
+  test("missing file", async () => {
+    scratch();
+    expect((await loadReportedOut(16, NOW)).size).toBe(0);
+  });
+  test("corrupt file, or one with no usable reports", async () => {
+    for (const body of ["{not json", "{}", '{"reports":{"2216":null}}']) {
+      scratch();
+      writeFileSync(INJURY_PATH, body);
+      expect((await loadReportedOut(16, NOW)).size).toBe(0);
+    }
+    rmSync(INJURY_PATH, { force: true });
+  });
+  test("a good file is read", async () => {
+    scratch();
+    writeFileSync(INJURY_PATH, JSON.stringify({ reports: { "2216": { returnWeek: 17, confidence: "medium", seasonOver: false, researchedAt: "2026-12-24T12:06:00Z" } } }));
+    expect([...(await loadReportedOut(16, NOW))]).toEqual([["2216", 17]]);
+    rmSync(INJURY_PATH, { force: true });
+  });
+});
+// #endregion

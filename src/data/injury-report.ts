@@ -18,6 +18,11 @@
 //
 // Refreshed daily with the news dossier, and at once for a player of ours whose
 // status turns to not playing (daemon: refreshInjuriesFor).
+//
+// Sleeper clears designations at the week roll. A man of ours who was listed
+// out, or reported as missing the week, at any read this week (watchWeek) stays
+// on file and is read every day while his status is blank or Questionable
+// (Evans, week 16): the lineup hedge reads it.
 
 import { loadPlayers } from "./players.ts";
 import { sleeper } from "../sleeper/client.ts";
@@ -33,6 +38,11 @@ export const INJURY_PATH = process.env.INJURY_PATH ?? `${STATE_DIR}/injury-repor
 const NOT_PLAYING = new Set(["OUT", "IR", "PUP", "SUS", "NA", "DOUBTFUL", "DNR", "COV"]);
 /** A report older than this is researched again. */
 export const REPORT_TTL_MS = 20 * 3_600_000;
+/** The oldest report the lineup acts on: two daily reads. One read the model
+ *  leaves him out of, or one failed run, must not drop the evidence the evening
+ *  before a lock. The week roll is guarded by missesWeek, and a "plays" answer
+ *  overwrites. */
+export const LINEUP_REPORT_MAX_AGE_MS = 50 * 3_600_000;
 
 export type Confidence = "high" | "medium" | "low";
 export interface InjuryReport {
@@ -45,6 +55,12 @@ export interface InjuryReport {
   returnWeek: number | null;
   /** The reporting says he will not play again this NFL season. */
   seasonOver: boolean;
+  /** The NFL week the reporting says he misses, with or without a return week.
+   *  Absent in older files. */
+  outWeek?: number | null;
+  /** The week he is watched for: listed out or reported out at a read in it.
+   *  Absent in older files. */
+  watchWeek?: number | null;
   /** Who said so: only "team" or "doctor" makes season-over certain. Filip:
    *  "we want to know first, certain, that some doctor said this guy's not
    *  going to play anymore." "maybe" from a reporter is "report". */
@@ -77,9 +93,11 @@ export function validateReports(raw: unknown, wanted: Map<string, { playerId: st
     const seasonOver = e.seasonOver === true;
     const confirmedBy = (["team", "doctor", "report", "none"] as const).includes(e.confirmedBy as never) ? (e.confirmedBy as InjuryReport["confirmedBy"]) : "none";
     let returnWeek: number | null = typeof e.returnWeek === "number" && Number.isInteger(e.returnWeek) ? e.returnWeek : null;
-    if (returnWeek !== null && (returnWeek < week || returnWeek > 22)) returnWeek = null;
+    if (returnWeek !== null && returnWeek > 22) returnWeek = null;
+    else if (returnWeek !== null && returnWeek < week) returnWeek = week; // in the past: he is back
     if (seasonOver) returnWeek = null;
-    out[who.playerId] = { playerId: who.playerId, name, sleeperStatus: who.status, injury, returnWeek, seasonOver, confirmedBy, confidence, summary, sources, researchedAt: nowIso };
+    const outWeek = e.outThisWeek === true && !seasonOver && returnWeek !== week ? week : null;
+    out[who.playerId] = { playerId: who.playerId, name, sleeperStatus: who.status, injury, returnWeek, seasonOver, outWeek, confirmedBy, confidence, summary, sources, researchedAt: nowIso };
   }
   return out;
 }
@@ -95,6 +113,65 @@ export function needsResearch(
     if (r.sleeperStatus !== p.status) return true;
     return now - Date.parse(r.researchedAt) > REPORT_TTL_MS;
   }).map((p) => p.playerId);
+}
+
+/** The report says he does not play in `week`: back later, or out this week. */
+export function missesWeek(r: InjuryReport, week: number): boolean {
+  return r.confidence !== "low" && !r.seasonOver && ((r.returnWeek !== null && r.returnWeek > week) || r.outWeek === week);
+}
+
+/** The report was made while Sleeper listed him out, so a status that no
+ *  longer does has just cleared. */
+const readWhileOut = (r: InjuryReport): boolean => NOT_PLAYING.has((r.sleeperStatus ?? "").trim().toUpperCase());
+
+/** Fresh reads laid over the file's. The watch is sticky for the week. For a
+ *  man no longer listed out, a read that does not itself say he misses the week
+ *  (at medium or high) keeps the old timeline that does, unless it says he
+ *  plays or his season is over. A listed-out man's fresh read replaces the old. */
+export function mergeFresh(existing: Record<string, InjuryReport>, fresh: Record<string, InjuryReport>, statusById: Map<string, string>, week: number): Record<string, InjuryReport> {
+  const out: Record<string, InjuryReport> = {};
+  for (const [id, f] of Object.entries(fresh)) {
+    const old = existing[id];
+    const listedOut = NOT_PLAYING.has((statusById.get(id) ?? "").trim().toUpperCase());
+    const missed = !!old && missesWeek(old, week);
+    const watched = listedOut || (!!old && (readWhileOut(old) || old.watchWeek === week)) || missed;
+    const keep = missed && !listedOut && !f.seasonOver && f.returnWeek !== week && !missesWeek(f, week);
+    out[id] = { ...f, ...(keep ? { returnWeek: old.returnWeek, outWeek: old.outWeek, confidence: old.confidence } : {}), watchWeek: watched ? week : null };
+  }
+  return out;
+}
+
+/** Men of OURS Sleeper no longer lists as not playing, whose report was made
+ *  while he was, or who is watched this week or reported as missing it. They
+ *  are read again and stay on file, whether or not the model answers. */
+export function carriedReports<T extends { playerId: string; status: string }>(ours: T[], existing: Record<string, InjuryReport>, week: number): T[] {
+  return ours.filter((p) => {
+    const r = existing[p.playerId];
+    return !NOT_PLAYING.has(p.status.trim().toUpperCase()) && !!r && (readWhileOut(r) || r.watchWeek === week || missesWeek(r, week));
+  });
+}
+
+/** Who a daily or targeted read asks about, and whose reports survive it. The
+ *  daily read asks about every carried man whatever the TTL says: a report
+ *  from a daytime read must not age toward the lineup's limit unread. */
+export function planRefresh<T extends { playerId: string; status: string }>(
+  injured: T[], carried: T[], existing: Record<string, InjuryReport>, now: number, onlyIds?: string[],
+): { ask: T[]; keep: Set<string> } {
+  const watched = [...injured, ...carried];
+  const ids = new Set(onlyIds ?? [...needsResearch(injured, existing, now), ...carried.map((p) => p.playerId)]);
+  return { ask: watched.filter((p) => ids.has(p.playerId)), keep: new Set(watched.map((p) => p.playerId)) };
+}
+
+/** playerId -> return week (null: only "out this week" is known), for men a
+ *  fresh report says miss this week. The lineup reads this; the age limit keeps a report the daily read did not
+ *  renew from deciding anything. */
+export function reportedOutThisWeek(reports: Record<string, InjuryReport>, week: number, now: number): Map<string, number | null> {
+  const out = new Map<string, number | null>();
+  for (const [id, r] of Object.entries(reports)) {
+    const fresh = now - Date.parse(r.researchedAt) <= LINEUP_REPORT_MAX_AGE_MS; // false for a bad date
+    if (fresh && missesWeek(r, week)) out.set(id, r.returnWeek !== null && r.returnWeek > week ? r.returnWeek : null);
+  }
+  return out;
 }
 
 /** The facts a roster decision may act on.
@@ -124,53 +201,53 @@ export async function loadInjuryReports(): Promise<InjuryFile> {
   return { updatedAt: "", week: 0, reports: {} };
 }
 
-const PROMPT = (people: { name: string; team: string; status: string }[], week: number, today: string) => `Today is ${today}, NFL week ${week} of the regular season (fantasy season ends week 17).
+const PROMPT = (people: { name: string; team: string; status: string; returnWeek?: number | null; outWeek?: number | null }[], week: number, today: string) => `Today is ${today}, NFL week ${week} of the regular season (fantasy season ends week 17).
 
-These players are listed as not playing. For EACH one, use web search to read the current reporting about his injury or absence: what the injury is, what doctors, the team and beat reporters say about the timeline, and when he is expected to play again. Read the actual articles; do not guess from the injury type alone.
+These players are listed as not playing, or were until this week. For EACH one, use web search to read the current reporting about his injury or absence: what the injury is, what doctors, the team and beat reporters say about the timeline, and when he is expected to play again. Read the actual articles; do not guess from the injury type alone.
 
 Players:
-${people.map((p) => `- ${p.name} (${p.team}, Sleeper status ${p.status})`).join("\n")}
+${people.map((p) => `- ${p.name} (${p.team}, Sleeper status ${p.status || `none this week (designation cleared; he was listed Out and our last report had ${p.returnWeek ? `him back week ${p.returnWeek}` : p.outWeek === week ? "him out this week" : "no timeline for him"})`})`).join("\n")}
 
 For each player decide:
-- returnWeek: the NFL week he is expected to play again, as an integer, if the reporting supports one. Null if the reporting gives no timeline.
+- returnWeek: the NFL week he is expected to play again, as an integer, if the reporting supports one. When the reporting says he is expected to play in his week ${week} game (practised in full, cleared, no designation and expected active), returnWeek is ${week}. Null only when the reporting gives no timeline at all.
 - seasonOver: true only if it is CERTAIN he will not play again this NFL season: the team announced it, a team doctor or surgeon said it, or he had season-ending surgery or was placed on season-ending IR. "Might miss the rest of the season", "could be done", "not sure he returns" is NOT season over: set false and give a returnWeek only if one is reported. A long but finite timeline that ends before week 18 is NOT season over; give the returnWeek.
+- outThisWeek: true only when the reporting says he will not play in his week ${week} game: the team ruled him out, or a reliable report says he is not expected to play. A missed practice alone is not enough. False when unknown.
 - confirmedBy: "team" if the team announced it, "doctor" if a team doctor or surgeon (or a medical diagnosis with a stated treatment that rules him out, such as blood thinners he cannot play on) is the source, "report" if it rests on reporters or insiders only, "none" if nothing.
 - confidence: high = team or doctor statement or multiple reliable reports agree; medium = one reliable report; low = speculation.
 
 Your reply must END with a single JSON object and nothing after it:
-{"players":[{"name":"<exact name from the list>","injury":"<injury>","returnWeek":<integer or null>,"seasonOver":<true|false>,"confirmedBy":"team|doctor|report|none","confidence":"high|medium|low","summary":"<one or two sentences of what the reporting says, with dates>","sources":["<URL you actually read>"]}]}
+{"players":[{"name":"<exact name from the list>","injury":"<injury>","returnWeek":<integer or null>,"seasonOver":<true|false>,"outThisWeek":<true|false>,"confirmedBy":"team|doctor|report|none","confidence":"high|medium|low","summary":"<one or two sentences of what the reporting says, with dates>","sources":["<URL you actually read>"]}]}
 Every entry MUST list at least one source URL you fetched. If you found nothing reliable for a player, leave him out.`;
 
-/** Research the given players (all not-playing league players when omitted)
- *  and merge into the file. */
+/** Research the given players (all not-playing league players and our carried
+ *  men when omitted) and merge into the file. */
 export async function refreshInjuries(opts: { onlyIds?: string[]; dry?: boolean } = {}): Promise<{ researched: number; reports: number; fresh: Record<string, InjuryReport>; asked: string[] }> {
   const state = await sleeper.nflState();
   const week = Math.max(1, state.week || 1);
   const dump = (await loadPlayers()) as Record<string, { full_name?: string; team?: string | null; injury_status?: string | null; position?: string }>;
   const rosters = await sleeper.rosters(config.leagueId);
   const owned = takenAcrossLeague(rosters);
-  const injured = [...owned]
-    .map((id) => ({ playerId: id, status: (dump[id]?.injury_status ?? "").trim(), name: dump[id]?.full_name ?? "", team: dump[id]?.team ?? "FA", pos: dump[id]?.position ?? "" }))
-    .filter((p) => p.name && ["QB", "RB", "WR", "TE", "K"].includes(p.pos) && NOT_PLAYING.has(p.status.toUpperCase()));
+  const person = (id: string) => ({ playerId: id, status: (dump[id]?.injury_status ?? "").trim(), name: dump[id]?.full_name ?? "", team: dump[id]?.team ?? "FA", pos: dump[id]?.position ?? "" });
+  const researchable = (p: ReturnType<typeof person>): boolean => !!p.name && ["QB", "RB", "WR", "TE", "K"].includes(p.pos);
+  const injured = [...owned].map(person).filter((p) => researchable(p) && NOT_PLAYING.has(p.status.toUpperCase()));
   const file = await loadInjuryReports();
-  const now = Date.now();
-  const ids = opts.onlyIds ?? needsResearch(injured, file.reports, now);
-  const todo = injured.filter((p) => ids.includes(p.playerId));
+  const ours = (rosters.find((r) => r.roster_id === config.rosterId)?.players ?? []).map(person).filter(researchable);
+  const { ask: todo, keep } = planRefresh(injured, carriedReports(ours, file.reports, week), file.reports, Date.now(), opts.onlyIds);
   if (!todo.length) return { researched: 0, reports: Object.keys(file.reports).length, fresh: {}, asked: [] };
   const res = await runAgent({
-    prompt: PROMPT(todo.map((p) => ({ name: p.name, team: p.team, status: p.status })), week, new Date().toISOString().slice(0, 10)),
+    prompt: PROMPT(todo.map((p) => ({ name: p.name, team: p.team, status: p.status, returnWeek: file.reports[p.playerId]?.returnWeek, outWeek: file.reports[p.playerId]?.outWeek })), week, new Date().toISOString().slice(0, 10)),
     research: true, partial: false, effort: "medium",
     model: process.env.NEWS_MODEL ?? "claude-sonnet-5",
     extraSystemPrompt: "You are a careful sports injury researcher. Output valid JSON only at the end.",
   });
   const parsed = extractJson(res.text);
   const wanted = new Map(todo.map((p) => [p.name, { playerId: p.playerId, status: p.status }]));
-  const fresh = parsed ? validateReports(parsed, wanted, week, new Date().toISOString()) : {};
+  const read = parsed ? validateReports(parsed, wanted, week, new Date().toISOString()) : {};
+  const fresh = mergeFresh(file.reports, read, new Map(todo.map((p) => [p.playerId, p.status])), week);
   if (!parsed) logEvent("coach", "injury-research-failed", "Injury research returned no JSON; previous reports kept", { error: res.error ?? null, head: res.text.slice(0, 300) });
   // Drop reports for players who are playing again or no longer rostered.
-  const stillInjured = new Set(injured.map((p) => p.playerId));
   const reports: Record<string, InjuryReport> = {};
-  for (const [id, r] of Object.entries(file.reports)) if (stillInjured.has(id)) reports[id] = r;
+  for (const [id, r] of Object.entries(file.reports)) if (keep.has(id)) reports[id] = r;
   Object.assign(reports, fresh);
   if (!opts.dry) await Bun.write(INJURY_PATH, JSON.stringify({ updatedAt: new Date().toISOString(), week, reports }, null, 2));
   logEvent("coach", "injury-research", `Injury reporting read for ${todo.length} player(s); ${Object.keys(fresh).length} sourced`, {
