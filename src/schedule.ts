@@ -300,6 +300,16 @@ export const JOBS: Job[] = [
     // first look, on a later poll) before the lock too. Still random inside
     // the window, still the same draw after a restart, still never before
     // 09:00, and never skipped as late while the window is open (lateDeadline).
+    //
+    // ONE ADD RUNS OUTSIDE THIS PASS (act/stash-react.ts). When a man of ours
+    // becomes IR-eligible after the pass, his seat is gone at his kickoff, so
+    // the daemon may then write a stash + free add with no drop, two looks. It
+    // is not a race: the trigger is our own man's status, and the newcomer
+    // must be one the last pass already saw free (act/stash-add.ts, no league
+    // drop since). This pass stays once a day and may write what it could
+    // before. One change in timing: a stash add whose second look meets a
+    // game in progress keeps its record, and the confirm loop writes it when
+    // the lock lifts (up to 6 h) instead of losing the move.
     name: "free-agent", dow: -1, hour: 9, minute: 0, jitterMs: 12 * HOUR, maxLateMs: 2 * HOUR, kickoffLeadMs: 45 * MIN,
     why: "Costless free-agent adds only, fired at a random point between 09:00 and 21:00 ET, or 45 min before the day's first kickoff when that is earlier, so the humans genuinely get a shot at the wire and the look still lands before the pool locks. Claims are unaffected: they resolve by waiver_position at the clear time, so their timing changes nothing for anyone.",
   },

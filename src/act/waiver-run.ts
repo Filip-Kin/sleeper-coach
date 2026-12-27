@@ -53,6 +53,7 @@ import { pendingClaimPlayers, withoutPendingAdds, railsWithPendingDrops, claimDr
 import { droppedAtFromTransactions, waiverStateNow, recentWaiverInstants, nextWaiverRunAt } from "./waiver-status.ts";
 import { claimLockedUntil, lockClaim, CLAIM_LOCKED_RE, noteStashRefused, stashRefusals } from "../league/claim-lock.ts";
 import { fileClaim, moveCost } from "./claim-exec.ts";
+import { heldToReport, isStashAdd, lookKey, loadPoolSeen, savePoolSeen, stashAddHold, stashAddsOnly, type StashAddFacts } from "./stash-add.ts";
 import { weekGames } from "../blog/auto.ts";
 
 const MAX_CANDIDATES = 40; // consider the top-40 available by ROS; the tail is noise
@@ -73,6 +74,15 @@ async function main(): Promise<void> {
   // served and instant, which is the one place a bot is genuinely unfair to the
   // humans, so it runs on its own randomised schedule. See the free-agent job in
   // src/schedule.ts and Filip's condition recorded there.
+  //
+  // --stash-adds narrows the add side to one thing the daemon may do outside
+  // that schedule (act/stash-react.ts): a free add into the seat OUR OWN man's
+  // IR move opens, no drop, for a man the last daily pass already saw free
+  // (act/stash-add.ts). Not a race: the trigger is our man's status, and the
+  // pool is no newer than the last pass's. --daily-pass marks that pass, the
+  // only run that records the pool; what it may write is unchanged.
+  const stashOnly = flag("stash-adds");
+  const dailyPass = flag("daily-pass");
   const doClaims = !flag("adds-only");
   const doAdds = !flag("claims-only");
   const leagueId = opt("league") ?? config.leagueId;
@@ -578,7 +588,7 @@ async function main(): Promise<void> {
 
   // Report.
   console.log(`\nWaivers for ${season} week ${week} — league ${leagueId}${leagueId === config.leagueId ? "" : " (override)"}`);
-  console.log(`  mode: ${live ? `LIVE (${[doAdds ? "free adds" : null, doClaims ? "one waiver claim" : null].filter(Boolean).join(" + ")})` : "SHADOW (no write)"}${froze.frozen ? `  [FROZEN: ${froze.reason}]` : ""}`);
+  console.log(`  mode: ${live ? `LIVE (${[doAdds ? (stashOnly ? "stash adds only" : "free adds") : null, doClaims ? "one waiver claim" : null].filter(Boolean).join(" + ")})` : "SHADOW (no write)"}${froze.frozen ? `  [FROZEN: ${froze.reason}]` : ""}`);
   console.log(`  open slots: bench ${rosterState.openBenchSlots}, IR ${rosterState.openIrSlots}`);
   if (!moves.length) console.log("  no rails-legal upgrades available this week.");
   for (const m of moves.slice(0, 12)) {
@@ -627,8 +637,24 @@ async function main(): Promise<void> {
   for (const n of streamNotes) console.log(`    stream ${n.how === "stuck" ? "STUCK" : "waiting"} (week ${n.need.week} ${n.need.position}): ${n.reason}`);
   if (!stream && !streamNotes.length) console.log("    no upcoming empty starting slot to stream for.");
 
+  // The off-pass limit (act/stash-add.ts): which of the plan's stash adds
+  // the pool record keeps out, and why. The report above and the event below
+  // keep the full plan; only the add loop walks the narrowed list.
+  const poolFacts: StashAddFacts | null = stashOnly ? { poolSeen: loadPoolSeen(), idOf: (name) => idByName.get(name), droppedAt, now: nowMs } : null;
+  if (poolFacts && doAdds) {
+    const held = freeAdds.filter(isStashAdd).flatMap((m) => { const why = stashAddHold(m, poolFacts); return why ? [{ m, why }] : []; });
+    for (const { m, why } of held) console.log(`    stash add held: ${m.add} (${m.irStash} to IR): ${why}`);
+    // An event only when that leaves the run nothing to write.
+    const best = heldToReport(freeAdds, poolFacts);
+    if (live && best) logEvent("coach", "stash-add-held", `Stash add of ${best.move.add} left for the free-agent run: ${best.why}.`, { week, leagueId, add: best.move.add, stash: best.move.irStash, reason: best.why });
+  }
+  /** The free adds this run may write, read again after every replan. */
+  const writableAdds = () => (poolFacts ? stashAddsOnly(freeAdds, poolFacts) : freeAdds);
+  const addKind = stashOnly ? "stash-add" : "add";
+
   logEvent("coach", live ? "waiver-run" : "waiver-shadow", `Week ${week} waivers: ${freeAdds.length} free adds, ${claim ? "1 claim" : "no claim"}${live ? "" : " (shadow)"}${byeCrunch.length ? `; watching week ${byeCrunch.map((b) => b.week).join("/")} bye` : ""}${irOpps.length ? `; ${irOpps.length} IR opportunity` : ""}`, {
     week, leagueId, shadow: !live,
+    mode: stashOnly ? "stash-adds" : doAdds && doClaims ? "all" : doAdds ? "adds" : "claims",
     freeAdds: freeAdds.map((m) => ({ add: m.add, drop: m.drop, stash: m.irStash, gain: m.gainPts, benchGain: m.benchGainPts, depth: m.depthPts, rental: m.rental, weekGain: m.weekGainPts })),
     claim: claim ? { add: claim.add, drop: claim.drop, stash: claim.irStash, gain: claim.gainPts, benchGain: claim.benchGainPts, rental: claim.rental, weekGain: claim.weekGainPts } : null,
     priorityFree,
@@ -667,6 +693,15 @@ async function main(): Promise<void> {
     console.log("\n(shadow — pass --live to perform the free-agent adds and submit the single best claim)");
     return;
   }
+  // The pool this daily pass saw, for the off-pass stash add (stash-add.ts).
+  // A failed write costs only that add: the old record ages out.
+  if (dailyPass) {
+    try {
+      savePoolSeen({ at: nowMs, week, ids: unrostered.filter((p) => stateOf(p.playerId, p.team) === "free").map((p) => p.playerId) });
+    } catch (e) {
+      console.error("[free-pool] record failed:", e instanceof Error ? e.message : String(e));
+    }
+  }
   if (staleIr.length) {
     const who = staleIr.map((e) => `${e.name} (${e.injuryStatus ?? "healthy"})`).join(", ");
     console.log(`\n  held: ${who} on injured reserve no longer qualifies; Sleeper refuses every add until he is moved, and the reserve reconciler owns that move (a stash or a free seat at its second look; a cut waits for his final injury report).`);
@@ -704,19 +739,22 @@ async function main(): Promise<void> {
   // The records this run took at "go", by key: a breaker cooldown on the
   // write puts the record back as it was (deferred below).
   const taken = new Map<string, DropIntent>();
-  const confirmed = (kind: string, add: string, cost: string | null): boolean => {
+  // `writable` false = the write cannot go out now (IR locked): a first look
+  // is still recorded, a due one is left standing.
+  const confirmed = (kind: string, add: string, cost: string | null, writable = true): boolean => {
     if (!cost) return true;
     const prefix = `waiver:${kind}:${add}:`;
-    const key = `${prefix}${cost}`;
-    intents.settle(prefix, key, nowMs2);
+    const own = `${prefix}${cost}`;
+    intents.settle(prefix, own, nowMs2);
+    const key = lookKey(kind, add, cost, (k) => intents.get(k) !== null);
     const gate = decideIntent(intents.get(key), nowMs2);
-    if (gate.action === "go") { taken.set(key, intents.get(key)!); intents.delete(key); return true; }
+    if (gate.action === "go" && writable) { taken.set(own, { ...intents.get(key)!, key: own }); intents.delete(key); return true; }
     if (gate.action === "record") {
-      intents.put({ key, firstSeen: nowMs2, note: `${kind} ${add} costing ${cost}` });
+      intents.put({ key: own, firstSeen: nowMs2, note: `${kind} ${add} costing ${cost}` });
       console.log(`  ${kind} ${add} (costs ${cost}): recorded, confirming on the next run`);
       logEvent("coach", "waiver-intent", `Would ${kind} ${add} costing ${cost}; confirming on a later run.`, { week, leagueId, kind, add, cost });
     } else {
-      console.log(`  ${kind} ${add} (costs ${cost}): waiting for the confirmation window`);
+      console.log(`  ${kind} ${add} (costs ${cost}): ${gate.action === "go" ? "confirmed, waiting for IR to unlock" : "waiting for the confirmation window"}`);
     }
     return false;
   };
@@ -760,7 +798,8 @@ async function main(): Promise<void> {
   // consumes the recorded intent when it says go, so a claims-only run
   // confirming a free add (or the reverse) used the intent up and wrote
   // nothing.
-  if (stream && !(stream.onWaivers ? doClaims : doAdds)) {
+  // A stream's free add is no stash add: it stays with the free-agent run.
+  if (stream && !(stream.onWaivers ? doClaims : doAdds && !stashOnly)) {
     console.log(`  stream ${stream.add}: left for the ${stream.onWaivers ? "claim" : "free-agent"} run`);
     stream = null;
   }
@@ -921,9 +960,12 @@ async function main(): Promise<void> {
   // first about what the best move is.
   // Up to three moves a run, each from a fresh plan over the roster as the
   // last one left it; a move that needs its second look ends the run.
-  adds: for (let round = 0; round < 3 && doAdds && freeAdds[0]; round++) {
-    const m = freeAdds[0]!;
-    if (!confirmed("add", m.add, moveCost(m))) break;
+  adds: for (let round = 0; round < 3 && doAdds && writableAdds()[0]; round++) {
+    const m = writableAdds()[0]!;
+    // Asked before the look is taken, as fileClaim does (claim-exec.ts): a
+    // locked reserve must not use up the two looks.
+    const open = m.dropPath !== "ir-stash" || (await reserveOpen());
+    if (!confirmed(addKind, m.add, moveCost(m), open) || !open) break;
     try {
       if (m.dropPath === "ir-stash" && m.irStash && !(await stashToIr(m.irStash))) {
         // No slot was freed, so the add cannot land. Not an error: a failed
@@ -955,7 +997,7 @@ async function main(): Promise<void> {
         // Before 2026-09-22 this threw, the whole job exited 1, and two
         // alerts went out for a routine Tuesday.
         if (!/on waivers/i.test(msg)) throw err;
-        if (!doClaims || claimUsed) {
+        if (!doClaims || claimUsed || stashOnly) {
           // An adds-only run has no business filing claims; the Tuesday claim
           // job owns that. Everyone else in the list is on waivers too.
           console.log(`  ${m.add} is on waivers; free adds are closed until the waiver run clears. Left for the claim job.`);
@@ -993,7 +1035,7 @@ async function main(): Promise<void> {
       if (err instanceof DropRefused) {
         // The breaker decided; the record goes back with its retry instant
         // and the confirming run after the cooldown tries again.
-        const retryAt = deferred("add", m.add, moveCost(m), err);
+        const retryAt = deferred(addKind, m.add, moveCost(m), err);
         console.log(`  ${m.add}: drop deferred by the breaker (${err.verdict.reason})`);
         logEvent("coach", "waiver-add-deferred", `Free-agent add ${m.add} deferred by the breaker: ${err.verdict.reason}`, { week, leagueId, add: m.add, drop: m.drop, retryAt });
         break;

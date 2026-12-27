@@ -1,0 +1,97 @@
+{
+ "source": "/data/sleeper-coach/activity.jsonl lines 5839 and 5842; league flags and kickoffs from the 2026-12-27 review. poolSeen is built for the test: the daily pass of 16:21Z kept no record then.",
+ "dailyPassAt": "2026-12-26T16:21:00Z",
+ "lineupAuto": {
+  "ts": "2026-12-26T20:06:16.196Z",
+  "summary": "Week 16 lineup changed between locks: FLEX: Chase Brown 14.5 -> Travis Etienne Jr. 12.7 (injury status Out)"
+ },
+ "plan": {
+  "ts": "2026-12-26T20:49:17.589Z",
+  "freeAdds": [
+   {
+    "add": "Harrison Wallace III",
+    "drop": null,
+    "stash": "Chase Brown",
+    "gain": 0,
+    "benchGain": 23.8,
+    "depth": 0,
+    "rental": false,
+    "weekGain": 0
+   },
+   {
+    "add": "Rico Dowdle",
+    "drop": null,
+    "stash": "Chase Brown",
+    "gain": 0,
+    "benchGain": 22,
+    "depth": 0,
+    "rental": false,
+    "weekGain": 0
+   },
+   {
+    "add": "Elic Ayomanor",
+    "drop": null,
+    "stash": "Chase Brown",
+    "gain": 0,
+    "benchGain": 21.4,
+    "depth": 0,
+    "rental": false,
+    "weekGain": 0.8
+   },
+   {
+    "add": "Josh Downs",
+    "drop": null,
+    "stash": "Chase Brown",
+    "gain": 0,
+    "benchGain": 20.3,
+    "depth": 0,
+    "rental": false,
+    "weekGain": 0
+   },
+   {
+    "add": "Jordan Addison",
+    "drop": null,
+    "stash": "Chase Brown",
+    "gain": 0,
+    "benchGain": 19.4,
+    "depth": 0,
+    "rental": false,
+    "weekGain": 0
+   }
+  ]
+ },
+ "ids": {
+  "Chase Brown": "9224",
+  "Mike Evans": "2216",
+  "Harrison Wallace III": "13670",
+  "Rico Dowdle": "7021",
+  "Elic Ayomanor": "12499",
+  "Josh Downs": "9500",
+  "Jordan Addison": "9756"
+ },
+ "settings": {
+  "reserve_slots": 2,
+  "reserve_allow_out": 1,
+  "reserve_allow_sus": 0,
+  "reserve_allow_cov": 0,
+  "reserve_allow_doubtful": 0,
+  "reserve_allow_na": 0,
+  "reserve_allow_dnr": 0
+ },
+ "games": [
+  {
+   "gameId": "cin-ind",
+   "away": "CIN",
+   "home": "IND",
+   "startTime": 1798320600000,
+   "status": "pre_game"
+  },
+  {
+   "gameId": "was-min",
+   "away": "WAS",
+   "home": "MIN",
+   "startTime": 1798333200000,
+   "status": "pre_game"
+  }
+ ]
+}

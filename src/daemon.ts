@@ -28,8 +28,10 @@ import { pendingClaimPlayers, railsWithPendingDrops, NO_PENDING } from "./act/pe
 import { RunLedger } from "./act/run-ledger.ts";
 import { runJobProcess, runJobWithRetry, JOB_TIMEOUT_MS } from "./act/spawn-job.ts";
 import { reactToDropsCore } from "./act/drop-react.ts";
+import { newStashReactMemory, passFacts, reactToStashCore } from "./act/stash-react.ts";
+import { confirmArgs } from "./act/stash-add.ts";
 import { logClaimResults } from "./act/claim-result.ts";
-import { cancelRefusedFor } from "./league/claim-lock.ts";
+import { cancelRefusedFor, stashRefusals } from "./league/claim-lock.ts";
 import { legsToScan } from "./sleeper/rules.ts";
 import { loadPlayers } from "./data/players.ts";
 import { maybePublishWeekly } from "./blog/auto.ts";
@@ -192,8 +194,8 @@ const JOB_COMMAND: Record<string, string[]> = {
     : ["bun", "run", "src/act/waiver-run.ts", "--claims-only"],
   // Adds only, on the randomised schedule. See the free-agent job in schedule.ts.
   "free-agent": waiversLive
-    ? ["bun", "run", "src/act/waiver-run.ts", "--live", "--adds-only"]
-    : ["bun", "run", "src/act/waiver-run.ts", "--adds-only"],
+    ? ["bun", "run", "src/act/waiver-run.ts", "--live", "--adds-only", "--daily-pass"]
+    : ["bun", "run", "src/act/waiver-run.ts", "--adds-only", "--daily-pass"],
   "alert-digest": ["bun", "run", "scripts/alert-digest.ts"],
 };
 
@@ -454,6 +456,41 @@ async function reactToDrops(week: number): Promise<void> {
 }
 // #endregion
 
+// #region react to our own IR-eligible man
+// A stash + add with no drop has to land before his kickoff, and the free-agent
+// pass may already be spent. See act/stash-react.ts and act/stash-add.ts.
+const stashReactMemory = newStashReactMemory();
+
+async function reactToStashable(week: number, season: string): Promise<void> {
+  // Cheapest first: most polls end at one row read.
+  if (!waiversLive || freezeState().frozen || draftActive()) return;
+  const job = JOBS.find((j) => j.name === "free-agent");
+  if (!job) return;
+  const pass = passFacts(job, Date.now(), lastRunOf(job.name));
+  if (!pass.ran) return;
+  const view = await myRosterView();
+  if (!view.active.some((e) => (e.injuryStatus ?? "").trim())) return;
+  const [league, games] = await Promise.all([
+    sleeper.league(config.leagueId),
+    weekSchedule(season, week).catch((e) => {
+      console.error(`[stash] schedule unreadable: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }),
+  ]);
+  const r = await reactToStashCore({
+    memory: stashReactMemory, active: view.active, reserveCount: view.reserve.length, league, games,
+    refused: stashRefusals(season, week), pass, now: Date.now(), frozen: freezeState().frozen, draft: draftActive(), live: waiversLive,
+    run: () => {
+      console.log("[stash] a man of ours is IR-eligible with a seat open; looking for a stash add");
+      return runOneOff("stash-react", ["bun", "run", "src/act/waiver-run.ts", "--live", "--adds-only", "--stash-adds"]);
+    },
+  });
+  if (r.ran) {
+    logEvent("coach", "stash-react", `${r.men.map((m) => `${m.name} (${m.status})`).join(", ")} can go to IR; looked for a stash add (exit ${r.code}).`, { week, men: r.men, code: r.code });
+  }
+}
+// #endregion
+
 // #region claim results
 /** A waiver claim of ours that Sleeper has resolved (landed or lost) is a
  *  roster change we never wrote, so it is logged here from the REST
@@ -691,9 +728,7 @@ async function confirmWaiverIntents(): Promise<void> {
   if (!due.length) return;
   lastWaiverConfirm = now;
   const kinds = new Set(due.map((i) => i.key.split(":")[1]));
-  const args = ["bun", "run", "src/act/waiver-run.ts", "--live"];
-  if (!kinds.has("claim") && !kinds.has("stream")) args.push("--adds-only");
-  else if (!kinds.has("add") && !kinds.has("stream")) args.push("--claims-only");
+  const args = ["bun", "run", "src/act/waiver-run.ts", "--live", ...confirmArgs(kinds)];
   logEvent("coach", "waiver-confirm", `Confirming ${due.length} recorded waiver move(s): ${due.map((i) => i.note).join("; ")}`, { keys: due.map((i) => i.key) });
   const code = await runOneOff("waiver-confirm", args);
   // A run that fails before it can decide (token, network) is not retried
@@ -822,6 +857,9 @@ async function pollOnce(): Promise<void> {
   // A drop anywhere in the league opens a two-day waiver window on that player,
   // so it is evaluated when it happens rather than on Tuesday.
   await reactToDrops(round);
+
+  // A man of ours newly able to go to IR opens a seat until his kickoff.
+  await reactToStashable(round, state.season || config.season).catch((e) => console.error(`[stash] ${e instanceof Error ? e.message : String(e)}`));
 
   // Trades between OTHER managers go to a league veto vote. We default to
   // allowing them (allow needs no action), and only flag a suspected collusion

@@ -223,7 +223,7 @@ describe("the waiver run is wired to the two-week schedule", () => {
   test("a pending claim of ours is planned with as ours, and holds no later claim (2026-10-06)", () => {
     expect(src).not.toContain("claimPending");
     expect(src).toContain("claimAdd: true");
-    expect(src).toContain("if (!doClaims || claimUsed) {");
+    expect(src).toContain("if (!doClaims || claimUsed || stashOnly) {");
   });
   test("the planner is told when a claim costs nothing and which week table to rent from", () => {
     expect(src).toContain("priorityFree,");
