@@ -115,6 +115,21 @@
 // unreadable: wait an hour and read again. The roster-legal invariant reads
 // the same hold (currentReserveHold) and does not page for a stale IR the
 // coach is holding by rule.
+//
+// The hold gives way to what it blocks (2026-12-30). Evans (Questionable) on
+// IR held the cut of Douglas to Friday 18:00 and with it every add of week
+// 17, while the best free add of that minute dropped Douglas himself. A
+// waiver run the stale man holds records what it could have written
+// (held-moves.ts). A move there that drops the man the hold would cut, or
+// one with week gain that kicks off before the hold ends against a cut man
+// with no lineup role and less to lose later, ends the hold: the forced cut
+// takes its two looks and the breaker as ever. Look 1 reads the record. At
+// look 2 the reconciler runs the waiver run again (it writes nothing while
+// the man is stale) and only a record written after look 1 and within
+// FRESH_MS of the write confirms. During a game nothing is written, so the
+// confirmed decision stands on any record after look 1, and the first open
+// look plans again before the write. The returning man's own release is
+// never hurried.
 
 import { config } from "../config.ts";
 import { sleeper } from "../sleeper/client.ts";
@@ -122,7 +137,7 @@ import { staleReserve, gamesInProgress, irEligible, kickoffLockedNames, RESERVE_
 import type { League, NflState } from "../sleeper/types.ts";
 import type { RosterView } from "../analysis/roster-view.ts";
 import { activeCapacity, keptStarters } from "../analysis/roster-fit.ts";
-import { loadStartableThisWeek } from "../analysis/week-projections.ts";
+import { loadStartableThisWeek, loadWeekFacts } from "../analysis/week-projections.ts";
 import { stashCandidates } from "../analysis/waivers.ts";
 import { DEFAULT_FAIRNESS, type FairnessConfig } from "../analysis/trade-fair.ts";
 import { DEFAULT_RAILS, type RailConfig, type RailPlayer } from "../analysis/rails.ts";
@@ -130,6 +145,7 @@ import { activeRailRoster, chooseLegalForcedDrops, type LegalDrop } from "../ana
 import { snapshot, scheduleContext } from "../analysis/trade-wire.ts";
 import { dropPlayers, updateReserve, myRosterView, currentStarters, cancelWaiverClaim, type Gql } from "../league/api.ts";
 import { weekSchedule, type ScheduleGame } from "../sleeper/graphql.ts";
+import { FRESH_MS, holdYield, lineupRole, loadHeldMoves, type HeldMoves, type LineupRole } from "./held-moves.ts";
 import { forcedCutNotBefore, fmtZoned, claimSeatDeadline, CLAIM_HOLD_UNREAD_MAX_MS } from "./reserve-hold.ts";
 import { railsWithPendingDrops, pendingClaimPlayers, claimsToCancel, NO_PENDING, type HeldClaim } from "./pending-claims.ts";
 export { claimsToCancel, type HeldClaim } from "./pending-claims.ts";
@@ -181,6 +197,8 @@ export interface ReserveDecision {
   /** Our pending no-drop claims that have no seat once he is active, lowest
    *  value first. Cancelled after the move; never a reason to cut anyone. */
   cancel: HeldClaim[];
+  /** The final-report hold gave way to a move it blocked (held-moves.ts). */
+  yielded?: boolean;
   reason: string;
 }
 
@@ -210,6 +228,9 @@ export function planReserveActivation(args: {
    *  forcedCutNotBefore: the man's final injury report). Null or absent: no
    *  hold. `holdWhy` names a hold that is not the report (schedule unread). */
   cutNotBefore?: number | null; now?: number; holdWhy?: string;
+  /** Asked while that hold runs, never for the returning man's own release:
+   *  why the cut does not wait (held-moves.ts holdYield), or null. */
+  holdYields?: (drop: LegalDrop) => string | null;
   /** An activation into a free seat that would leave a pending no-drop claim
    *  seatless waits for the claim to process until this instant
    *  (reserve-hold.ts claimHoldUntil). Null or absent: no wait, the claim is
@@ -315,7 +336,10 @@ export function planReserveActivation(args: {
   // THE CUT WAITS FOR HIS FINAL INJURY REPORT (2026-10-14, reserve-hold.ts).
   // The cut is right and not yet due: his tag is this week's report reset,
   // and a man Out again on the final report is IR-eligible with nobody cut.
-  if (args.cutNotBefore != null && now < args.cutNotBefore) {
+  // It gives way only to a move it blocks (2026-12-30, held-moves.ts).
+  const holding = args.cutNotBefore != null && now < args.cutNotBefore;
+  const yields = holding && drop.playerId !== e.playerId ? args.holdYields?.(drop) ?? null : null;
+  if (args.cutNotBefore != null && holding && yields === null) {
     const cutLine = drop.playerId === e.playerId
       ? `he is himself the least valuable body (${Math.round(drop.cost)} points) and would be released`
       : `${drop.name} would go (${drop.reason})`;
@@ -324,7 +348,7 @@ export function planReserveActivation(args: {
   if (drop.playerId === e.playerId) {
     return [{ ...base, action: "release", drop, stash: null, cancel, reason: `${e.name} is ${status}, not IR-eligible; the active roster is full and he is the least valuable body for the rest of the season (${Math.round(drop.cost)} points), so he is released rather than activated${note}` }];
   }
-  return [{ ...base, action: "activate", drop, stash: null, cancel, reason: `${e.name} is ${status}, not IR-eligible; the active roster is full, nobody qualifies for injured reserve, so ${drop.name} goes (${drop.reason})${note}` }];
+  return [{ ...base, action: "activate", drop, stash: null, cancel, ...(yields !== null ? { yielded: true } : {}), reason: `${e.name} is ${status}, not IR-eligible; the active roster is full, nobody qualifies for injured reserve, so ${drop.name} goes (${drop.reason})${yields !== null ? `; ${yields}` : ""}${note}` }];
 }
 
 /** How soon a locked look is repeated. The lock ends when the game in
@@ -350,10 +374,26 @@ export class ReserveDeferrals {
   private refusals = new Map<string, number>();
   private claimHeldLogged = new Map<string, number>();
   private claimSince = new Map<string, number>();
+  /** When the final-report hold last looked, while its deferral stands. */
+  private heldAt = new Map<string, number>();
+  /** The final-report hold: look again in `ms`, or as soon as a waiver run
+   *  records a blocked move newer than this look. */
+  deferHold(playerId: string, now: number, ms: number): void {
+    this.deferFor(playerId, now, ms);
+    this.heldAt.set(playerId, now);
+  }
+  holdLookedAt(playerId: string): number | undefined {
+    return this.heldAt.get(playerId);
+  }
+  /** A look found no hold: its deferral is over. */
+  holdOver(playerId: string): void {
+    if (this.heldAt.delete(playerId)) this.until.delete(playerId);
+  }
   /** A game is in progress, so Sleeper refuses the reserve write: look again
    *  in LOCK_RETRY_MS. True on the first locked look of a stretch (the one
    *  the log names); the stretch ends with `unlocked`. */
   deferLocked(playerId: string, now: number): boolean {
+    this.heldAt.delete(playerId);
     this.until.set(playerId, now + LOCK_RETRY_MS);
     this.refusals.delete(playerId);
     if (this.lockedSince.has(playerId)) return false;
@@ -371,12 +411,14 @@ export class ReserveDeferrals {
     this.refusals.clear();
     this.claimHeldLogged.clear();
     this.claimSince.clear();
+    this.heldAt.clear();
   }
   /** He waits for a pending claim: look again in LOCK_RETRY_MS (the wait must
    *  end right after the claim processes, and a stale IR man blocks every
    *  add meanwhile), or at the wait's end when that is sooner. True when this
    *  look is the one the log names: the first of a stretch, then one an hour. */
   deferClaimHold(playerId: string, now: number, until: number): boolean {
+    this.heldAt.delete(playerId);
     this.until.set(playerId, now + Math.max(60_000, Math.min(LOCK_RETRY_MS, until - now)));
     if (!this.claimSince.has(playerId)) this.claimSince.set(playerId, now);
     const last = this.claimHeldLogged.get(playerId);
@@ -401,11 +443,13 @@ export class ReserveDeferrals {
   deferRefused(playerId: string, now: number): { retryAt: number; count: number } {
     const count = (this.refusals.get(playerId) ?? 0) + 1;
     this.refusals.set(playerId, count);
+    this.heldAt.delete(playerId);
     const retryAt = now + Math.min(HOUR, LOCK_RETRY_MS * 2 ** (count - 1));
     this.until.set(playerId, retryAt);
     return { retryAt, count };
   }
   deferFor(playerId: string, now: number, ms: number): void {
+    this.heldAt.delete(playerId);
     this.until.set(playerId, now + ms);
   }
   deferred(playerId: string, now: number): boolean {
@@ -417,6 +461,7 @@ export class ReserveDeferrals {
     this.refusals.delete(playerId);
     this.claimHeldLogged.delete(playerId);
     this.claimSince.delete(playerId);
+    this.heldAt.delete(playerId);
   }
   /** One alert per player per day, whatever the poll interval. */
   mayAlert(playerId: string, now: number): boolean {
@@ -501,8 +546,16 @@ export interface ReserveIo {
   freezeState: typeof freezeState;
   logEvent: typeof logEvent;
   sendAlert(title: string, message: string): Promise<void>;
+  /** What the last held waiver run could have written (held-moves.ts). */
+  heldMoves?(): HeldMoves | null;
+  /** The waiver run again, for the second look at a yielded hold. The daemon
+   *  injects it; without it the old record never confirms and the hold
+   *  stands. */
+  replanHeld?(record: HeldMoves): Promise<number>;
+  /** This week's points, for the cut man's lineup role. */
+  loadWeekFacts?: typeof loadWeekFacts;
 }
-const LIVE_IO: ReserveIo = {
+const LIVE_IO: Required<ReserveIo> = {
   league: () => sleeper.league(config.leagueId),
   rosterView: () => myRosterView(),
   nflState: () => sleeper.nflState(),
@@ -519,6 +572,9 @@ const LIVE_IO: ReserveIo = {
   freezeState,
   logEvent,
   sendAlert: (title, message) => sendAlert(title, message),
+  heldMoves: () => loadHeldMoves(),
+  replanHeld: async () => -1,
+  loadWeekFacts,
 };
 
 /** Cancel the claims the plan left without a seat. After the roster move, so
@@ -552,15 +608,28 @@ export interface ReserveDeps {
 /** One pass. Returns the decision acted on, or null when there was nothing to
  *  do or the work was deferred. Never throws for a Sleeper refusal. */
 export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecision | null> {
+  return reservePass(deps, null);
+}
+
+/** The waiver run made again for this pass: its exit code and the time of
+ *  the record it was to replace. */
+interface Replan { code: number; before: number }
+
+/** `replanned`: set when the waiver run has just been run again for this
+ *  pass, which reads everything afresh. */
+async function reservePass(deps: ReserveDeps, replanned: Replan | null): Promise<ReserveDecision | null> {
   const now = deps.now ?? Date.now();
-  const io: ReserveIo = { ...LIVE_IO, ...deps.io };
+  const io: Required<ReserveIo> = { ...LIVE_IO, ...deps.io };
   const { logEvent, sendAlert } = io;
   const league = await io.league();
   const view = deps.view ?? (await io.rosterView());
   const stale = staleReserve(view, league.settings);
   const first = stale[0];
   if (!first) { reserveHold = null; reserveLock = null; deferrals.settled(); return null; }
-  if (deferrals.deferred(first.playerId, now)) return null;
+  if (!replanned && deferrals.deferred(first.playerId, now)) {
+    const looked = deferrals.holdLookedAt(first.playerId);
+    if (looked === undefined || !((io.heldMoves()?.at ?? 0) > looked)) return null;
+  }
 
   const froze = io.freezeState();
   if (froze.frozen) {
@@ -589,6 +658,26 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
   if (locked) reserveLock = { playerId: first.playerId, name: first.name, until: now + LOCK_RETRY_MS + LOCK_SLACK_MS };
   else { reserveLock = null; deferrals.unlocked(first.playerId); }
 
+  // What a held waiver run could have written, and the second look at a hold
+  // that gave way to it: before the confirming pass the run plans again, and
+  // then everything here is read afresh (2026-12-30).
+  const season = state.season || config.season;
+  const intents = deps.intents ?? new DropIntentStore();
+  const report = schedule ? forcedCutNotBefore(first.team, schedule) : null;
+  const record = io.heldMoves();
+  const blocked = record && record.season === season && record.week === week && record.stale.includes(first.playerId) ? record : null;
+  // The oldest a record may be to confirm a due cut: written after look 1,
+  // and within FRESH_MS of this write. With a game on nothing is written and
+  // the confirmed decision stands on any record after look 1.
+  const confirmsAfter = (firstSeen: number): number => (locked ? firstSeen : Math.max(firstSeen, now - FRESH_MS));
+  if (!replanned && blocked && report && now < report.until) {
+    const due = intents.all().find((i) => i.key.startsWith(`${RESERVE_INTENT_PREFIX}${first.playerId}:activate:`) && decideIntent(i, now).action === "go");
+    if (due && blocked.at <= confirmsAfter(due.firstSeen)) {
+      const code = await io.replanHeld(blocked).catch((e) => { console.error(`[reserve] the held waiver run could not be run again: ${e instanceof Error ? e.message : String(e)}`); return -1; });
+      return reservePass(deps, { code, before: blocked.at });
+    }
+  }
+
   const cap = activeCapacity(league.roster_positions);
   // Everything the cut must respect, read now: this week's starters (the
   // matchup leg), the drop side and slot needs of our pending claims, and
@@ -596,7 +685,8 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
   const snap = await io.snapshot();
   const railRoster = snap.rosterOf.get(snap.ourRosterId) ?? [];
   const cfg: FairnessConfig = { ...DEFAULT_FAIRNESS, ...(await io.scheduleContext()) };
-  const starters = await io.currentStarters(deps.gql, week).catch(() => [] as string[]);
+  const startersRead = await io.currentStarters(deps.gql, week).catch(() => null);
+  const starters = startersRead ?? [];
   // Names as the RAIL roster spells them (a defense is "SEA" there and
   // "Seattle Seahawks" in the view), since the chooser matches on rail names.
   const nameOf = new Map(railRoster.map((p) => [p.playerId ?? "", p.name]));
@@ -623,14 +713,12 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
   // The hold: his final injury report (reserve-hold.ts). With the slate
   // unreadable the report's time is unknown, so a cut waits an hour for a
   // read that has it; the stash and the free seat go regardless.
-  const hold = schedule ? forcedCutNotBefore(first.team, schedule) : null;
-  const cutNotBefore = schedule ? hold?.until ?? null : now + HOUR;
+  const cutNotBefore = schedule ? report?.until ?? null : now + HOUR;
   const holdWhy = schedule ? undefined : "this week's schedule could not be read, so when his final report is due is unknown";
   // The men whose own kickoff this week locks them out of IR (rules.ts
   // reserveLockedAtKickoff), from the slate read above (unreadable: nobody),
   // and the ones Sleeper already refused this NFL week. Named as the rail
   // roster spells them.
-  const season = state.season || config.season;
   const stashLocked = kickoffLockedNames(view.active.map((a) => ({ name: nameOf.get(a.playerId) ?? a.name, team: a.team })), schedule, now);
   for (const id of io.stashRefusals(season, week)) { const n = nameOf.get(id); if (n) stashLocked.add(n); }
   // The wait for a pending claim ends before our next game; an unreadable
@@ -643,10 +731,19 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
   const claimHoldUntil = schedule
     ? claimSeatDeadline(schedule, ourTeams, now) ?? now + HOUR
     : Math.min(now + HOUR, deferrals.claimStretchStart(first.playerId, now) + CLAIM_HOLD_UNREAD_MAX_MS);
-  const plan = planReserveActivation({ view, settings: league.settings, cap, railRoster, cfg, rails, keep, heldClaims, canFill, cutNotBefore, now, holdWhy, stashLocked, returnerKickoff: schedule ? hold?.kickoff ?? null : undefined, claimHoldUntil, claimsUnread: pending.unread === true })[0];
+  // Whether that hold gives way. Never with the slate unread (when it ends
+  // is unknown) or the claims unread (the cut may be a claim's drop).
+  const facts = blocked && report && blocked.moves.some((m) => m.weekGain > 0) ? await io.loadWeekFacts(season, week, league.scoring_settings, now) : null;
+  const holdYields = blocked && report && pending.unread !== true
+    ? (drop: LegalDrop): string | null => {
+      const intent = intents.get(`${RESERVE_INTENT_PREFIX}${first.playerId}:activate:${drop.playerId}`);
+      const role: LineupRole = lineupRole({ cutId: drop.playerId, starters: startersRead, active: view.active, returningId: first.playerId, known: facts?.known === true, points: (p, team) => facts?.points(p, team) ?? 0 });
+      return holdYield({ record: blocked, season, week, staleId: first.playerId, drop, now, holdUntil: report.until, role, after: intent && decideIntent(intent, now).action === "go" ? confirmsAfter(intent.firstSeen) : null });
+    }
+    : undefined;
+  const plan = planReserveActivation({ view, settings: league.settings, cap, railRoster, cfg, rails, keep, heldClaims, canFill, cutNotBefore, now, holdWhy, holdYields, stashLocked, returnerKickoff: schedule ? report?.kickoff ?? null : undefined, claimHoldUntil, claimsUnread: pending.unread === true })[0];
   if (!plan) return null;
 
-  const intents = deps.intents ?? new DropIntentStore();
   const prefix = `${RESERVE_INTENT_PREFIX}${plan.playerId}:`;
   if (plan.action === "hold") {
     const until = plan.holdUntil ?? now + HOUR;
@@ -666,13 +763,20 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
     }
     deferrals.claimHoldOver(plan.playerId);
     reserveHold = { playerId: plan.playerId, name: plan.name, until, drop: plan.drop?.playerId ?? null };
-    logEvent("coach", "ir-activate-held", `${plan.name} stays on injured reserve for now: ${plan.reason}`, { player: plan.playerId, until, drop: plan.drop?.playerId ?? null, action: "hold" });
+    const again = !replanned ? ""
+      : replanned.code !== 0 ? `; the run to plan the blocked move again failed (exit ${replanned.code})`
+      : !blocked || blocked.at <= replanned.before ? "; the run to plan the blocked move again failed (no new record)"
+      : "; planned again, and the fresh plan no longer ends the hold";
+    logEvent("coach", "ir-activate-held", `${plan.name} stays on injured reserve for now: ${plan.reason}${again}`, { player: plan.playerId, until, drop: plan.drop?.playerId ?? null, action: "hold" });
     // Look again within the hour (a tag can change: Out again means no cut
     // at all, a bench man Out means a stash), and at the hold's end.
-    deferrals.deferFor(plan.playerId, now, Math.max(60_000, Math.min(HOUR, until - now)));
+    const gap = Math.max(60_000, Math.min(HOUR, until - now));
+    if (plan.drop) deferrals.deferHold(plan.playerId, now, gap);
+    else deferrals.deferFor(plan.playerId, now, gap);
     return plan;
   }
   reserveHold = null;
+  deferrals.holdOver(plan.playerId);
   deferrals.claimHoldOver(plan.playerId);
 
   if (plan.action === "stuck") {
@@ -713,7 +817,7 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
     // earlier look (a seat that was held then) is moot.
     intents.forget(prefix);
   } else {
-    if (!(await twoLooks(`${prefix}${plan.action}:${plan.drop.playerId}`, plan.action === "release" ? "release" : `drop ${plan.drop.name} and activate`, { drop: plan.drop.playerId, action: plan.action }))) return null;
+    if (!(await twoLooks(`${prefix}${plan.action}:${plan.drop.playerId}`, plan.action === "release" ? "release" : `drop ${plan.drop.name} and activate`, { drop: plan.drop.playerId, action: plan.action, ...(plan.yielded ? { yield: true } : {}) }))) return null;
   }
 
   // The move is decided and confirmed; a game in progress holds only the
@@ -781,7 +885,7 @@ export async function reconcileReserve(deps: ReserveDeps): Promise<ReserveDecisi
     if (plan.stash && !after.reserveIds.has(plan.stash.playerId)) throw new Error(`read-back has ${plan.stash.name} off reserve: the roster is over the cap and the over-cap reconciler will cut`);
     logEvent("coach", "ir-activated", `${plan.name} taken off injured reserve${plan.stash ? `; ${plan.stash.name} moved to injured reserve in his place` : ""}. ${plan.reason}.`, {
       player: plan.playerId, injuryStatus: plan.injuryStatus, drop: plan.drop ? { playerId: plan.drop.playerId, name: plan.drop.name, cost: plan.drop.cost } : null,
-      stash: plan.stash,
+      stash: plan.stash, ...(plan.yielded ? { yield: true } : {}),
       reserve: after.reserve.map((e) => e.playerId), active: after.active.length,
       cancel: plan.cancel.map((c) => ({ transactionId: c.transactionId, adds: c.adds, value: c.value })),
     });

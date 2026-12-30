@@ -12,6 +12,8 @@
 // season. Nothing that needs the roster legal in the meantime (Sleeper
 // refuses lineup writes and adds while a reserve man no longer qualifies)
 // is worth a season body, so those paths hold with a reason instead.
+// Except when what is blocked costs that same man or is worth more than he
+// is (2026-12-30): held-moves.ts holdYield.
 //
 // The hold ends at the man's FINAL injury report, which the NFL issues on
 // the last practice day: two days before kickoff (Friday for a Sunday game,

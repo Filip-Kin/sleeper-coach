@@ -54,6 +54,7 @@ import { droppedAtFromTransactions, waiverStateNow, recentWaiverInstants, nextWa
 import { claimLockedUntil, lockClaim, CLAIM_LOCKED_RE, noteStashRefused, stashRefusals } from "../league/claim-lock.ts";
 import { fileClaim, moveCost } from "./claim-exec.ts";
 import { heldToReport, isStashAdd, lookKey, loadPoolSeen, savePoolSeen, stashAddHold, stashAddsOnly, type StashAddFacts } from "./stash-add.ts";
+import { buildHeldMoves, saveHeldMoves } from "./held-moves.ts";
 import { weekGames } from "../blog/auto.ts";
 
 const MAX_CANDIDATES = 40; // consider the top-40 available by ROS; the tail is noise
@@ -704,11 +705,24 @@ async function main(): Promise<void> {
   }
   if (staleIr.length) {
     const who = staleIr.map((e) => `${e.name} (${e.injuryStatus ?? "healthy"})`).join(", ");
-    console.log(`\n  held: ${who} on injured reserve no longer qualifies; Sleeper refuses every add until he is moved, and the reserve reconciler owns that move (a stash or a free seat at its second look; a cut waits for his final injury report).`);
-    logEvent("coach", "waiver-held", `Week ${week} waiver moves held: ${who} on injured reserve no longer qualifies, so Sleeper refuses every add until he is moved; the reserve reconciler owns that move (a stash or a free seat at its second look; a cut waits for his final injury report).`, {
+    console.log(`\n  held: ${who} on injured reserve no longer qualifies; Sleeper refuses every add until he is moved, and the reserve reconciler owns that move (a stash or a free seat at its second look; a cut waits for his final injury report unless it blocks a better move, held-moves.ts).`);
+    // What it could have written, for the reconciler's hold and for the run
+    // once the block lifts (held-moves.ts). Kept with no move too, so a
+    // second look can say "no longer planned". Only our own roster's, on the
+    // week as it is now.
+    const held = buildHeldMoves({
+      at: Date.now(), season, week, stale: staleIr.map((e) => e.playerId), doAdds, stashOnly, doClaims,
+      add: writableAdds()[0], stream, currentStarters, weekPoints,
+      idOf: (name) => idByName.get(name), teamOf: teamOfId, games: thisWeekGames,
+    });
+    if (leagueId === config.leagueId && rosterId === config.rosterId && week === (state.week || week)) {
+      try { saveHeldMoves(held); } catch (e) { console.error("[held-moves] record failed:", e instanceof Error ? e.message : String(e)); }
+    }
+    logEvent("coach", "waiver-held", `Week ${week} waiver moves held: ${who} on injured reserve no longer qualifies, so Sleeper refuses every add until he is moved; the reserve reconciler owns that move (a stash or a free seat at its second look; a cut waits for his final injury report unless it blocks a better move, held-moves.ts).`, {
       week, leagueId, stale: staleIr.map((e) => e.playerId),
       stream: stream ? { add: stream.add, drop: stream.drop, forWeek: stream.forWeek } : null,
       freeAdds: freeAdds.map((m) => ({ add: m.add, drop: m.drop })), claim: claim ? { add: claim.add, drop: claim.drop } : null,
+      held: held.moves, kinds: held.kinds,
     });
     return;
   }

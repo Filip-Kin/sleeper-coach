@@ -30,9 +30,10 @@ import { runJobProcess, runJobWithRetry, JOB_TIMEOUT_MS } from "./act/spawn-job.
 import { reactToDropsCore } from "./act/drop-react.ts";
 import { newStashReactMemory, passFacts, reactToStashCore } from "./act/stash-react.ts";
 import { confirmArgs } from "./act/stash-add.ts";
+import { refileHeld } from "./act/held-moves.ts";
 import { logClaimResults } from "./act/claim-result.ts";
 import { cancelRefusedFor, stashRefusals } from "./league/claim-lock.ts";
-import { legsToScan } from "./sleeper/rules.ts";
+import { legsToScan, staleReserve } from "./sleeper/rules.ts";
 import { loadPlayers } from "./data/players.ts";
 import { maybePublishWeekly } from "./blog/auto.ts";
 import { allPosts } from "./blog/store.ts";
@@ -491,6 +492,27 @@ async function reactToStashable(week: number, season: string): Promise<void> {
 }
 // #endregion
 
+// #region file what a stale IR man held
+// A waiver run held by a man stale on IR records what it could have written
+// (act/held-moves.ts). Once he is moved, by the reconciler or because his tag
+// changed back, those kinds are run once; nothing else would file a held claim
+// before the next scheduled run.
+async function refileHeldMoves(week: number, season: string): Promise<void> {
+  const r = await refileHeld({
+    season, week, now: Date.now(), live: waiversLive, frozen: freezeState().frozen, draft: draftActive(),
+    staleIr: async () => {
+      const [view, league] = await Promise.all([myRosterView(), sleeper.league(config.leagueId)]);
+      return staleReserve(view, league.settings).length > 0;
+    },
+    run: (args) => {
+      console.log("[held] the roster is legal again; filing what the block held");
+      return runOneOff("held-refile", ["bun", "run", "src/act/waiver-run.ts", "--live", ...args]);
+    },
+  });
+  if (r) logEvent("coach", "waiver-refile", `Nobody is stale on injured reserve any more; ran the held waiver moves (${r.args.join(" ") || "adds and claims"}, exit ${r.code}).`, { week, args: r.args, code: r.code });
+}
+// #endregion
+
 // #region claim results
 /** A waiver claim of ours that Sleeper has resolved (landed or lost) is a
  *  roster change we never wrote, so it is logged here from the REST
@@ -814,7 +836,12 @@ async function pollOnce(): Promise<void> {
   // A healed player still parked on IR makes the roster invalid and every
   // lineup write fails, so he comes off reserve BEFORE the guard plans. The
   // reads are public; the write waits for the token. See act/reserve-reconcile.ts.
-  const fixReserve = () => reconcileReserve({ gql: leagueGql(), tokenReady }).then(() => undefined);
+  // The second look at a hold that gave way runs the waiver run again first
+  // (act/held-moves.ts); it writes nothing while the man is stale.
+  const fixReserve = () => reconcileReserve({
+    gql: leagueGql(), tokenReady,
+    io: { replanHeld: async (rec) => (waiversLive ? runOneOff("held-replan", ["bun", "run", "src/act/waiver-run.ts", "--live", ...confirmArgs(new Set(rec.kinds))]) : -1) },
+  }).then(() => undefined);
   await fixReserve().catch((e) => console.error(`[reserve] ${e instanceof Error ? e.message : String(e)}`));
   // A player of ours who has just stopped playing gets his injury reporting
   // read now, not at tomorrow's refresh; a season-ending report then frees
@@ -857,6 +884,9 @@ async function pollOnce(): Promise<void> {
   // A drop anywhere in the league opens a two-day waiver window on that player,
   // so it is evaluated when it happens rather than on Tuesday.
   await reactToDrops(round);
+
+  // Moves a stale IR man blocked, now that nobody is.
+  await refileHeldMoves(round, state.season || config.season).catch((e) => console.error(`[held] ${e instanceof Error ? e.message : String(e)}`));
 
   // A man of ours newly able to go to IR opens a seat until his kickoff.
   await reactToStashable(round, state.season || config.season).catch((e) => console.error(`[stash] ${e instanceof Error ? e.message : String(e)}`));
