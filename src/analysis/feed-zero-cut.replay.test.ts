@@ -11,7 +11,7 @@
 // value_history (12-31 and 01-01 values), the week table and season table
 // (season points, teams). Marked "assumed" where no record holds it.
 import { describe, expect, test } from "bun:test";
-import { planOne, planWaivers, landMove, DEFAULT_WAIVERS, type AvailablePlayer, type RosterState } from "./waivers.ts";
+import { planOne, planWaivers, landMove, DEFAULT_WAIVERS, type AvailablePlayer, type RosterState, type MoveKind } from "./waivers.ts";
 import { lostWeek, markLostWeek, type LostWeekEvidence } from "./lost-week.ts";
 import { startableThisWeek, type WeekProjection } from "./week-projections.ts";
 import type { RailPlayer } from "./rails.ts";
@@ -249,15 +249,47 @@ describe("a held man is not the end of the search: the next way in is tried", ()
     const out = roster.map((p) => (p.name === "Mike Evans" ? { ...p, injuryStatus: "Out" } : p));
     expect(shape(planOne(hot(), st({ roster: out, marked: false, openIrSlots: 0 })))).toEqual({ kind: "free-add", drop: "Stefon Diggs", gain: 7.3 });
   });
-  test("the next way in keeps its own day check: failing it, the wait on the held man stands", () => {
-    const m = planOne(hot({ priorPoints: 1 }), st());
-    expect(m.kind).toBe("wait");
-    expect(m.reason).toContain("Mike Evans's feed reads 0");
+  // The second review's replays (2027-01-02). The answer is the one the
+  // planner gives when the held man is no cut candidate: one path, judged once.
+  const both = (kindDrop: { kind: MoveKind; drop: string | null; needsHealth?: boolean }, man: AvailablePlayer, s: RosterState): void => {
+    const pick = (m: ReturnType<typeof planOne>) => ({ kind: m.kind, drop: m.drop, needsHealth: m.needsHealth ?? false });
+    const want = { needsHealth: false, ...kindDrop };
+    expect(pick(planOne(man, s))).toEqual(want);
+    expect(pick(planOne(man, without(s)))).toEqual(want);
+  };
+  const yesterday = (s: RosterState, points: Record<string, number>): RosterState =>
+    ({ ...s, roster: s.roster.map((p) => (p.name in points ? { ...p, priorPoints: points[p.name]! } : p)) });
+
+  test("no walk past a refusal: the next man fails the day check, so nobody further up is cut", () => {
+    const man = hot({ points: 13.5, priorPoints: 13.5 });
+    both({ kind: "wait", drop: "Stefon Diggs" }, man, yesterday(st(), { "Stefon Diggs": 13.5, "Harrison Wallace III": 13.5 }));
   });
-  test("the next way in keeps its week wait", () => {
-    // Diggs plays this week and the newcomer has nothing: the free add waits.
-    const m = planOne(hot(), st({ week: { "Christian McCaffrey": 20.7, "Stefon Diggs": 30 } }));
-    expect(m.kind === "free-add" && m.drop === "Stefon Diggs").toBe(false);
+  test("the next way in keeps its own day check: its wait is the answer", () => {
+    both({ kind: "wait", drop: "Stefon Diggs" }, hot({ priorPoints: 1 }), st());
+  });
+  test("the next way in keeps its week wait, and no third man is tried", () => {
+    both({ kind: "wait", drop: "Stefon Diggs" }, hot(), st({ week: { "Christian McCaffrey": 20.7, "Stefon Diggs": 30 } }));
+  });
+  test("the next way in asks for the health read, so the runner reads him", () => {
+    for (const points of [14, 20]) for (const seasonPoints of [140, 200]) {
+      both({ kind: "wait", drop: "Stefon Diggs", needsHealth: true }, hot({ points, priorPoints: points, seasonPoints, health: undefined }), st());
+    }
+  });
+  test("over newcomers: the same kind and drop as with the held man on the never-drop list", () => {
+    // Removing him from the roster is not the same question (a seat and the
+    // protected-top ranks move); never-drop keeps both.
+    const noCut = { ...DEFAULT_WAIVERS, rails: { ...DEFAULT_WAIVERS.rails, neverDrop: ["Mike Evans"] } };
+    for (const points of [11, 13, 13.5, 14, 15, 20, 30]) for (const seasonPoints of [100, 200]) for (const health of [undefined, { state: "clear" as const, why: "full practice" }]) {
+      const weeks: Record<string, number>[] = [{ "Christian McCaffrey": 20.7 }, { "Christian McCaffrey": 20.7, "Stefon Diggs": 30 }];
+      for (const week of weeks) {
+        const man = hot({ points, priorPoints: points, seasonPoints, health });
+        const got = planOne(man, st({ week }));
+        const want = planOne(man, st({ week }), noCut);
+        // Nothing to say about the next man: the wait that names the held one stands.
+        if (want.kind === "skip") expect({ kind: got.kind, drop: got.drop }).toEqual({ kind: "wait", drop: "Mike Evans" });
+        else expect({ kind: got.kind, drop: got.drop, needsHealth: got.needsHealth }).toEqual({ kind: want.kind, drop: want.drop, needsHealth: want.needsHealth });
+      }
+    }
   });
   test("planning twice over frozen state gives the same answer: the second look changes nothing", () => {
     const s = st();

@@ -823,24 +823,25 @@ export function planOne(
   const first = verdict(best);
   // A man who has lost his week (lost-week.ts) reads near zero, so he is the
   // cheapest drop and the first path. When the season does not back cutting
-  // him, that ends this way in, not the search: the paths are listed again
-  // with no such man as a drop (so the rails choose who is next as they would
-  // without him as a cut), and each one not measured against him is judged by
-  // the same verdict. None a move: the first answer and its reason stand.
+  // him, the answer is the one for a roster where he is no cut candidate: the
+  // paths listed without him as a drop (so the rails choose who is next), ONE
+  // of them, judged once, exactly like a first pass. Never a walk down the
+  // list: a refusal on the next man is the answer, not a reason to try a
+  // costlier one (second review, 2027-01-02). His day-check and week waits and
+  // its request for a health read come back with it. The first answer, which
+  // names the held man, stands when there is no next way in, when it is
+  // measured against such a man, or when it is nothing at all (a skip).
   // Only when he is the drop: a seat path measured against him cuts nobody,
   // and its wait must not turn into a cut of somebody else.
-  const isMove = (m: WaiverMove): boolean => m.kind === "free-add" || m.kind === "waiver-claim";
   const lost = (name: string | null): boolean => {
     const p = name ? state.roster.find((q) => q.name === name) : undefined;
     return !!p && lostWeek(p) !== null;
   };
-  if (isMove(first) || !lost(best.drop)) return first;
-  for (const path of evalPaths(incoming, state, cfg, lost)) {
-    if (lost(path.against) || !seatOk(path)) continue;
-    const next = verdict(path);
-    if (isMove(next)) return next;
-  }
-  return first;
+  if (first.kind === "free-add" || first.kind === "waiver-claim" || !lost(best.drop)) return first;
+  const next = evalPaths(incoming, state, cfg, lost).find(seatOk);
+  if (!next || lost(next.against)) return first;
+  const second = verdict(next);
+  return second.kind === "skip" ? first : second;
 
   function verdict(best: PathEval): WaiverMove {
   const { gain, starts, path, drop, benchGain, benchPerGame, seasonGain, seasonLineupGain, priorBenchGain, priorPerGame, priorLineupGain, against, newcomerSurplus } = best;
