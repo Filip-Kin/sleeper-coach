@@ -8,6 +8,12 @@
 //   - our own injury report rules him out this week;
 //   - the feed reads his week as zero although he has a game still to come
 //     (2027-01-01: Mike Evans, Questionable, WR20, cut for WR69 on a 0.0).
+//     The zero must be news, so it must disagree with the rest of his feed: he
+//     has a season projection, and his rest-of-season value is above zero (the
+//     feed still expects later weeks of him). A man at zero every week is not
+//     held, or a deep-bench scrub could never be cut. In the last scoring week
+//     the rest of the season is this week alone and cannot tell, so the season
+//     projection decides.
 // Never a kicker or defense (their swap is the stream's), never a long
 // absence (IR, PUP, suspended: that feed is the real length, and holding him
 // would hold the seat for ever).
@@ -16,7 +22,7 @@
 // by markLostWeek wherever it is built from live data; the planner
 // (waivers.ts verdict) and the hand tool (roster-move.ts) ask lostWeek().
 
-import { notPlaying } from "./value.ts";
+import { notPlaying, LAST_WEEK } from "./value.ts";
 import { SWAP_POSITIONS } from "./streaming.ts";
 import { byPlayerId, loadWeekProjections, tableIsUsable, type WeekProjection } from "./week-projections.ts";
 import { loadInjuryReports, reportedOutThisWeek } from "../data/injury-report.ts";
@@ -57,7 +63,8 @@ export function lostWeek(p: RailPlayer, e?: LostWeekEvidence): string | null {
   if (p.lostWeek) return p.lostWeek;
   if (!e || !p.playerId) return null;
   if (e.reportedOut.has(p.playerId)) return `our report rules ${p.name} out this week`;
-  if ((p.seasonPoints ?? 0) > 0 && feedReadsZero(p.playerId, e)) return `${p.name}'s feed reads 0 for week ${e.week} under ${status ? `a ${status} tag` : "no injury tag"}`;
+  const zeroIsNews = (p.seasonPoints ?? 0) > 0 && (p.points > 0 || e.week >= LAST_WEEK);
+  if (zeroIsNews && feedReadsZero(p.playerId, e)) return `${p.name}'s feed reads 0 for week ${e.week} under ${status ? `a ${status} tag` : "no injury tag"}`;
   return null;
 }
 

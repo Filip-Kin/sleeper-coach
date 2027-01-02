@@ -185,6 +185,46 @@ describe("what is and is not a lost week", () => {
   });
 });
 
+describe("mid-season: the zero must be news", () => {
+  // Week 10, 8 weeks left. Everybody's rest-of-season value is 8 of his week's
+  // (assumed); Evans's place is taken by the man under test, week row 0.
+  const midEvidence = evidence({ week: 10 });
+  const midRoster = (man: Partial<RailPlayer>): RailPlayer[] => MINE.map((m) => {
+    const p = rail({ ...m, v0101: m.v0101 * 8, v1231: m.v0101 * 8 });
+    return m.name === "Mike Evans" ? { ...p, ...man } : p;
+  });
+  const midState = (man: Partial<RailPlayer>): RosterState => {
+    const s = state({ ev: midEvidence, roster: midRoster(man), weeksLeft: 8 });
+    s.prior = { day: "2026-12-31", weeksLeft: 8 };
+    return s;
+  };
+
+  test("a man the feed has at zero for the whole season is not held, and may be cut", () => {
+    const scrub = { points: 0, priorPoints: 0, seasonPoints: 12, injuryStatus: undefined };
+    expect(lostWeek({ ...evans, ...scrub }, midEvidence)).toBeNull();
+    // The newcomer's season projection is stale, under the scrub's.
+    const m = planOne(allen({ points: 40, priorPoints: 40, seasonPoints: 5 }), midState(scrub));
+    expect({ kind: m.kind, drop: m.drop }).toEqual({ kind: "free-add", drop: "Mike Evans" });
+  });
+
+  test("a man with later weeks in the feed and a zero this week is held: WR20 is not cut for WR69", () => {
+    const hurt = { points: 80, priorPoints: 80, seasonPoints: 180, injuryStatus: "Questionable" };
+    const newcomer = allen({ points: 100, priorPoints: 100, seasonPoints: 107 });
+    expect(lostWeek({ ...evans, ...hurt }, midEvidence)).toBe("Mike Evans's feed reads 0 for week 10 under a Questionable tag");
+    const m = planOne(newcomer, midState(hurt));
+    expect(m.kind).toBe("wait");
+    expect(m.reason).toContain("feed reads 0 for week 10");
+    const unmarked = midState(hurt);
+    unmarked.roster = midRoster(hurt);
+    const before = planOne(newcomer, unmarked);
+    expect({ kind: before.kind, drop: before.drop }).toEqual({ kind: "free-add", drop: "Mike Evans" });
+  });
+
+  test("a surplus quarterback (zero value, zero season) is not held", () => {
+    expect(lostWeek({ ...evans, points: 0, seasonPoints: 0, surplus: true }, midEvidence)).toBeNull();
+  });
+});
+
 describe("the last scoring week: a stash costs nothing later", () => {
   // 2027-01-02: McCaffrey Out, both IR seats free, every ir-stash add measured
   // against him read "wait for the Tuesday re-rate". The earlier day is 01-01
