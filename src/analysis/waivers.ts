@@ -538,7 +538,7 @@ const PATH_RANK: Record<DropPath, number> = { "bench-slot": 0, "ir-stash": 1, dr
 // nobody. A drop path is considered ONLY for canDrop-allowed players, so the
 // protection rails (top-N, never-drop, the injured-returns stash) are never
 // bypassed. Returns paths best-delta first, no-drop winning ties.
-function evalPaths(incoming: AvailablePlayer, state: RosterState, cfg: WaiverConfig, notCut: (name: string) => boolean = () => false): PathEval[] {
+function evalPaths(incoming: AvailablePlayer, state: RosterState, cfg: WaiverConfig): PathEval[] {
   const paths: { path: DropPath; drop: string | null; reason: string; irStash?: string; upgradeOnly?: boolean; returnCut?: string | null }[] = [];
 
   // Every canDrop-ALLOWED player is a candidate drop. canDrop is the authority on
@@ -563,7 +563,7 @@ function evalPaths(incoming: AvailablePlayer, state: RosterState, cfg: WaiverCon
   const kept = keptFrom(incoming, state);
   const upgradeRails: RailConfig = { ...cfg.rails, protectTopN: 0 };
   for (const p of state.roster) {
-    if (kept.has(p.name.toLowerCase()) || notCut(p.name)) continue;
+    if (kept.has(p.name.toLowerCase())) continue;
     if (canDrop(p.name, state.roster, cfg.rails).allowed) {
       paths.push({ path: "drop", drop: p.name, reason: `drop ${p.name}` });
       continue;
@@ -781,6 +781,34 @@ export function planOne(
   cfg: WaiverConfig = DEFAULT_WAIVERS,
   crowdedByes: Set<number> = new Set(),
 ): WaiverMove {
+  const { move, refusedDrop } = firstPass(incoming, state, cfg, crowdedByes);
+  // A man who has lost his week (lost-week.ts) reads near zero, so he is the
+  // cheapest drop and the first path. When the season refuses to cut him, the
+  // answer is the planner's own for a roster where he, and only he, is on the
+  // never-drop list: the rails choose who is next and that one path is judged
+  // like any first pass, its day check, week wait and health-read request
+  // included. No walk down the list (second review, 2027-01-02); it goes on
+  // only past another man the season refuses to cut. Any other refusal (the
+  // day check on a man the season would let go) is the answer itself: he may
+  // be the cut tomorrow, and nobody is cut in his place today (third review).
+  // The first answer, which names the held man, stands when the next one is
+  // nothing at all (a skip).
+  if (refusedDrop === null) return move;
+  const without: WaiverConfig = { ...cfg, rails: { ...cfg.rails, neverDrop: [...cfg.rails.neverDrop, refusedDrop] } };
+  const next = planOne(incoming, state, without, crowdedByes);
+  return next.kind === "skip" ? move : next;
+}
+
+/** planOne before it looks past a held man. `refusedDrop` is the man this
+ *  answer would have dropped, when it is no move and the season check on a
+ *  lost week refuses that cut; the verdict that applies the bar says so. */
+export function firstPass(
+  incoming: AvailablePlayer,
+  state: RosterState,
+  cfg: WaiverConfig = DEFAULT_WAIVERS,
+  crowdedByes: Set<number> = new Set(),
+): { move: WaiverMove; refusedDrop: string | null } {
+  const only = (move: WaiverMove): { move: WaiverMove; refusedDrop: string | null } => ({ move, refusedDrop: null });
   const base = { add: incoming.name, position: incoming.position, onWaivers: incoming.onWaivers };
   const note = (kind: "skip" | "wait", reason: string): WaiverMove =>
     ({ ...base, kind, drop: null, dropPath: "none", irStash: null, rental: false, weekGainPts: 0, gainPts: 0, benchGainPts: 0, startsForUs: false, priorityWorthy: false, byeCredit: 0, depthPts: 0, score: 0, reason });
@@ -789,10 +817,10 @@ export function planOne(
   // weekly clear (a bye team's man from the week's first kickoff; Reichard,
   // 2026-10-16, six refused claims). Nothing to file; the Wednesday run
   // sees him as a free agent and plans him on his merits then.
-  if (incoming.locked) return note("wait", "neither addable nor claimable until Wednesday's waiver clear (his team's bye week, or Sleeper refused the claim as past its time); the Wednesday free-agent run plans him afresh");
+  if (incoming.locked) return only(note("wait", "neither addable nor claimable until Wednesday's waiver clear (his team's bye week, or Sleeper refused the claim as past its time); the Wednesday free-agent run plans him afresh"));
 
   const paths = evalPaths(incoming, state, cfg);
-  if (!paths.length) return skip("no legal path: nothing on the roster may be dropped and no slot is open");
+  if (!paths.length) return only(skip("no legal path: nothing on the roster may be dropped and no slot is open"));
   // A seat that drops nobody today (an open slot, an IR stash) is a deferred
   // drop when a player of ours is on IR: whoever the activation cuts on his
   // return must be somebody this move may cost anyway. The newcomer
@@ -819,31 +847,14 @@ export function planOne(
     return e.returnCuts.every((c) => allowed.has(c));
   };
   const best = paths.find(seatOk);
-  if (!best) return skip("no seat: every way in leaves a return cut the move does not pay for");
-  const first = verdict(best);
-  // A man who has lost his week (lost-week.ts) reads near zero, so he is the
-  // cheapest drop and the first path. When the season does not back cutting
-  // him, the answer is the one for a roster where he is no cut candidate: the
-  // paths listed without him as a drop (so the rails choose who is next), ONE
-  // of them, judged once, exactly like a first pass. Never a walk down the
-  // list: a refusal on the next man is the answer, not a reason to try a
-  // costlier one (second review, 2027-01-02). His day-check and week waits and
-  // its request for a health read come back with it. The first answer, which
-  // names the held man, stands when there is no next way in, when it is
-  // measured against such a man, or when it is nothing at all (a skip).
-  // Only when he is the drop: a seat path measured against him cuts nobody,
-  // and its wait must not turn into a cut of somebody else.
-  const lost = (name: string | null): boolean => {
-    const p = name ? state.roster.find((q) => q.name === name) : undefined;
-    return !!p && lostWeek(p) !== null;
-  };
-  if (first.kind === "free-add" || first.kind === "waiver-claim" || !lost(best.drop)) return first;
-  const next = evalPaths(incoming, state, cfg, lost).find(seatOk);
-  if (!next || lost(next.against)) return first;
-  const second = verdict(next);
-  return second.kind === "skip" ? first : second;
+  if (!best) return only(skip("no seat: every way in leaves a return cut the move does not pay for"));
+  const said = { cutRefused: false };
+  const move = verdict(best, said);
+  const isMove = move.kind === "free-add" || move.kind === "waiver-claim";
+  // Only a drop: a seat path measured against him cuts nobody.
+  return { move, refusedDrop: !isMove && said.cutRefused && best.drop === best.against ? best.drop : null };
 
-  function verdict(best: PathEval): WaiverMove {
+  function verdict(best: PathEval, said: { cutRefused: boolean }): WaiverMove {
   const { gain, starts, path, drop, benchGain, benchPerGame, seasonGain, seasonLineupGain, priorBenchGain, priorPerGame, priorLineupGain, against, newcomerSurplus } = best;
   const irStash = best.irStash ?? null;
   const weeks = Math.max(1, state.weeksLeft ?? 14);
@@ -962,10 +973,15 @@ export function planOne(
     : lostAgainst ?? "";
   const cutSeasonBar = cfg.benchSwapMarginPerWeek * LAST_WEEK;
   const cutSeasonClaimBar = cfg.benchClaimMarginPerWeek * LAST_WEEK;
-  const seasonSwap = (!held || seasonGain >= cutSeasonBar) && (!heldCut || seasonGain >= cutSeasonBar);
-  const seasonClaim = (!held || seasonGain >= cutSeasonClaimBar) && (!heldCut || seasonGain >= cutSeasonClaimBar);
-  const seasonLineup = (!held || seasonLineupGain >= cfg.freeAddMarginPts) && (!heldCutLineup || seasonGain >= cutSeasonBar);
-  const seasonLineupClaim = (!held || seasonLineupGain >= cfg.claimMarginPts) && (!heldCutLineup || seasonGain >= cutSeasonClaimBar);
+  // Does the season let the lost week's man be cut: for an add at no priority
+  // cost, and for a claim that burns it.
+  const cutClears = !heldCut || seasonGain >= cutSeasonBar;
+  const cutClearsClaim = !heldCut || seasonGain >= cutSeasonClaimBar;
+  said.cutRefused = !(free ? cutClears : cutClearsClaim);
+  const seasonSwap = (!held || seasonGain >= cutSeasonBar) && cutClears;
+  const seasonClaim = (!held || seasonGain >= cutSeasonClaimBar) && cutClearsClaim;
+  const seasonLineup = (!held || seasonLineupGain >= cfg.freeAddMarginPts) && (!heldCutLineup || cutClears);
+  const seasonLineupClaim = (!held || seasonLineupGain >= cfg.claimMarginPts) && (!heldCutLineup || cutClearsClaim);
   // THE DAY CHECK (review of 2026-12-02). On Wed 12-02 the planner cut Jordyn
   // Tyson (WR, ROS 51.6, 111 on the season) for Chimere Dike (WR, ROS 56.9,
   // 89 on the season) as "bench upgrade +5.3 ROS (1.1/week)", both men healthy

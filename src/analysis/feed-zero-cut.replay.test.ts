@@ -11,7 +11,7 @@
 // value_history (12-31 and 01-01 values), the week table and season table
 // (season points, teams). Marked "assumed" where no record holds it.
 import { describe, expect, test } from "bun:test";
-import { planOne, planWaivers, landMove, DEFAULT_WAIVERS, type AvailablePlayer, type RosterState, type MoveKind } from "./waivers.ts";
+import { planOne, firstPass, planWaivers, landMove, DEFAULT_WAIVERS, type AvailablePlayer, type RosterState, type MoveKind } from "./waivers.ts";
 import { lostWeek, markLostWeek, type LostWeekEvidence } from "./lost-week.ts";
 import { startableThisWeek, type WeekProjection } from "./week-projections.ts";
 import type { RailPlayer } from "./rails.ts";
@@ -300,6 +300,32 @@ describe("a held man is not the end of the search: the next way in is tried", ()
   });
 });
 
+describe("third review: only the held drop is set aside, and only on the season refusal", () => {
+  const withHot = (over: Record<string, Partial<Man>>, rows: Record<string, Partial<WeekProjection>>, week: number, weeksLeft: number): RosterState => {
+    const mine = MINE.map((m) => ({ ...m, ...(m.name === "Christian McCaffrey" ? { status: undefined, v0101: 20.7 } : {}), ...(over[m.name] ?? {}) }));
+    const t = table({ "4034": { points: 20.7, injuryStatus: null }, ...rows });
+    const s = state({ ev: evidence({ table: t, week }), roster: mine.map(rail), week: { "Christian McCaffrey": 20.7 }, openIrSlots: 0, weeksLeft });
+    return { ...s, prior: { day: "2026-12-31", weeksLeft } };
+  };
+  const hot = (onWaivers: boolean): AvailablePlayer => allen({ name: "Hot Receiver", playerId: "hot", points: 20, priorPoints: 20, seasonPoints: 200, onWaivers });
+  const shape = (m: ReturnType<typeof planOne>) => ({ kind: m.kind, drop: m.drop, needsHealth: m.needsHealth ?? false });
+
+  test("two lost men: the one the season does back cutting is still a cut candidate", () => {
+    // Week 10. Evans reads zero (value 2, season 222): held. Wallace is Out
+    // (value 3, season 64): the season backs cutting him. Values assumed.
+    const s = withHot({ "Harrison Wallace III": { status: "Out", v0101: 3, v1231: 3, season: 64 }, "Mike Evans": { v0101: 2, v1231: 2 } }, { "13670": { points: 0 } }, 10, 8);
+    expect(shape(planOne(hot(false), s))).toEqual({ kind: "free-add", drop: "Harrison Wallace III", needsHealth: false });
+    expect(shape(planOne(hot(true), s))).toEqual({ kind: "waiver-claim", drop: "Harrison Wallace III", needsHealth: false });
+  });
+
+  test("a day-check refusal on a man the season backs cutting is the answer: nobody else is cut", () => {
+    const s = withHot({ "Mike Evans": { season: 60, v1231: 19.5 } }, {}, 17, 1);
+    for (const onWaivers of [false, true]) {
+      expect(shape(planOne(hot(onWaivers), s))).toEqual({ kind: "wait", drop: "Mike Evans", needsHealth: false });
+    }
+  });
+});
+
 describe("the last scoring week: a stash costs nothing later", () => {
   // 2027-01-02: McCaffrey Out, both IR seats free, every ir-stash add measured
   // against him read "wait for the Tuesday re-rate". The earlier day is 01-01
@@ -343,5 +369,74 @@ describe("the last scoring week: a stash costs nothing later", () => {
   test("week 17: a swap that drops him is still held", () => {
     const m = planOne(love(), state({ roster, openIrSlots: 0 }));
     expect(m.kind === "free-add" && m.drop === "Christian McCaffrey").toBe(false);
+  });
+});
+
+describe("seeded random rosters: looking past a held man equals having him on the never-drop list", () => {
+  // Rosters varied from the fixture; every number here is made up by the seed.
+  const random = (seed: number) => () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const CASES = 600;
+
+  test(`${CASES} cases: exact kind, drop and health request`, () => {
+    const next = random(20270102);
+    const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)]!;
+    let hit = 0, looked = 0, moves = 0;
+    for (let n = 0; n < CASES; n++) {
+      const weeksLeft = pick([1, 8]);
+      const scale = (v: number): number => Math.round(v * weeksLeft * (0.7 + next() * 0.6) * 10) / 10;
+      const held = new Set([pick(MINE).name, ...(next() < 0.6 ? [pick(MINE).name] : []), ...(next() < 0.5 ? ["Mike Evans"] : [])]);
+      const roster: RailPlayer[] = MINE.map((m) => {
+        const points = held.has(m.name) ? pick([0, 1, 3]) : scale(m.v0101 || 9);
+        return {
+          ...rail(m), points, priorPoints: next() < 0.8 ? points : scale(m.v0101 || 9),
+          seasonPoints: next() < 0.6 ? m.season : Math.round(next() * 280),
+          injuryStatus: pick([undefined, undefined, undefined, "Questionable", "Out", "Doubtful", "IR"]),
+          ...(held.has(m.name) && next() < 0.8 ? { lostWeek: `${m.name}'s feed reads 0` } : {}),
+        };
+      });
+      const points = scale(pick([9, 11, 13.5, 16, 20, 30]));
+      const man = allen({
+        name: "Hot Receiver", playerId: "hot", position: pick(["WR", "WR", "RB", "TE"]), points,
+        priorPoints: next() < 0.8 ? points : scale(12), seasonPoints: Math.round(next() * 300), onWaivers: next() < 0.4,
+        health: next() < 0.8 ? { state: "clear", why: "full practice" } : undefined,
+      });
+      const week: Record<string, number> = {};
+      for (const m of MINE) week[m.name] = held.has(m.name) ? 0 : next() < 0.15 ? 30 : m.v0101;
+      week["Hot Receiver"] = pick([0, 10, 20]);
+      const s = state({ roster, marked: false, weeksLeft, openIrSlots: pick([0, 2]), week });
+      s.prior = { day: "2026-12-31", weeksLeft };
+      s.priorityFree = next() < 0.15;
+
+      const got = planOne(man, s);
+      const { move, refusedDrop } = firstPass(man, s);
+      const shape = (m: ReturnType<typeof planOne>) => ({ kind: m.kind, drop: m.drop, needsHealth: m.needsHealth ?? false });
+      // Whatever the route: a man who lost his week is not dropped by a move
+      // unless the season backs it, a one-week rental aside.
+      if ((got.kind === "free-add" || got.kind === "waiver-claim") && got.drop && !got.rental) {
+        moves++;
+        const out = s.roster.find((p) => p.name === got.drop)!;
+        if (lostWeek(out) !== null) expect(man.seasonPoints! - out.seasonPoints!).toBeGreaterThanOrEqual(barSeason);
+      }
+      if (refusedDrop === null) {
+        expect(got).toEqual(move);
+        continue;
+      }
+      hit++;
+      const out = s.roster.find((p) => p.name === refusedDrop)!;
+      if (move.kind !== "skip") expect(move.drop).toBe(refusedDrop); // a skip names nobody
+      expect(lostWeek(out)).not.toBeNull();
+      const noCut = { ...DEFAULT_WAIVERS, rails: { ...DEFAULT_WAIVERS.rails, neverDrop: [refusedDrop] } };
+      const oracle = planOne(man, s, noCut);
+      if (oracle.kind === "skip") expect(got).toEqual(move);
+      else { looked++; expect(shape(got)).toEqual(shape(oracle)); expect(got.drop).not.toBe(refusedDrop); }
+    }
+    console.log(`random: ${CASES} cases, ${hit} hit the trigger, ${looked} answered from the never-drop pass, ${moves} non-rental drops by a move`);
+    expect(hit).toBeGreaterThan(50);
+    expect(looked).toBeGreaterThan(20);
   });
 });
