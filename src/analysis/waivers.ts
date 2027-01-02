@@ -800,8 +800,9 @@ export function planOne(
 }
 
 /** planOne before it looks past a held man. `refusedDrop` is the man this
- *  answer would have dropped, when it is no move and the season check on a
- *  lost week refuses that cut; the verdict that applies the bar says so. */
+ *  answer would have dropped, when it is no move and the season does not let
+ *  that lost week's man go even for a free add; the verdict that applies the
+ *  bar says so. */
 export function firstPass(
   incoming: AvailablePlayer,
   state: RosterState,
@@ -974,10 +975,14 @@ export function firstPass(
   const cutSeasonBar = cfg.benchSwapMarginPerWeek * LAST_WEEK;
   const cutSeasonClaimBar = cfg.benchClaimMarginPerWeek * LAST_WEEK;
   // Does the season let the lost week's man be cut: for an add at no priority
-  // cost, and for a claim that burns it.
+  // cost, and for a claim that burns it. The planner looks past him (planOne)
+  // only when the add bar refuses. Between the two bars the season would let
+  // him go for a free add, so the missed claim bar is the answer: a claim
+  // cutting the next man, never season-checked, would cost more than the one
+  // refused (third review, 2027-01-02).
   const cutClears = !heldCut || seasonGain >= cutSeasonBar;
   const cutClearsClaim = !heldCut || seasonGain >= cutSeasonClaimBar;
-  said.cutRefused = !(free ? cutClears : cutClearsClaim);
+  said.cutRefused = !cutClears;
   const seasonSwap = (!held || seasonGain >= cutSeasonBar) && cutClears;
   const seasonClaim = (!held || seasonGain >= cutSeasonClaimBar) && cutClearsClaim;
   const seasonLineup = (!held || seasonLineupGain >= cfg.freeAddMarginPts) && (!heldCutLineup || cutClears);

@@ -318,6 +318,16 @@ describe("third review: only the held drop is set aside, and only on the season 
     expect(shape(planOne(hot(true), s))).toEqual({ kind: "waiver-claim", drop: "Harrison Wallace III", needsHealth: false });
   });
 
+  test("between the two bars the season lets him go as a free add, so a missed claim bar is the answer", () => {
+    // Evans season 180, the newcomer 200: over the free-add bar (17), under the
+    // claim bar (34). Diggs healthy at 230. Season points assumed.
+    for (const status of ["Questionable", "Out"]) {
+      const s = withHot({ "Mike Evans": { season: 180, status }, "Stefon Diggs": { season: 230 } }, {}, 17, 1);
+      expect(shape(planOne(hot(true), s))).toEqual({ kind: "wait", drop: "Mike Evans", needsHealth: false });
+      expect(shape(planOne(hot(false), s))).toEqual({ kind: "free-add", drop: "Mike Evans", needsHealth: false });
+    }
+  });
+
   test("a day-check refusal on a man the season backs cutting is the answer: nobody else is cut", () => {
     const s = withHot({ "Mike Evans": { season: 60, v1231: 19.5 } }, {}, 17, 1);
     for (const onWaivers of [false, true]) {
@@ -430,6 +440,8 @@ describe("seeded random rosters: looking past a held man equals having him on th
       const out = s.roster.find((p) => p.name === refusedDrop)!;
       if (move.kind !== "skip") expect(move.drop).toBe(refusedDrop); // a skip names nobody
       expect(lostWeek(out)).not.toBeNull();
+      // The trigger is the free-add bar, never the claim bar alone.
+      if (out.position === man.position && out.seasonPoints! > 0) expect(man.seasonPoints! - out.seasonPoints!).toBeLessThan(barSeason);
       const noCut = { ...DEFAULT_WAIVERS, rails: { ...DEFAULT_WAIVERS.rails, neverDrop: [refusedDrop] } };
       const oracle = planOne(man, s, noCut);
       if (oracle.kind === "skip") expect(got).toEqual(move);
