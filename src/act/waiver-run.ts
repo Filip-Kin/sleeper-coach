@@ -351,7 +351,7 @@ async function main(): Promise<void> {
   // against him holds to the season projection. Marked in place, so the
   // stream and the plan read the same rows.
   const reportedOut = await loadReportedOutForCuts(week, nowMs);
-  roster.splice(0, roster.length, ...markLostWeek(roster, { week, now: nowMs, table: weekTable, games: scheduleKnown ? thisWeekGames : null, reportedOut }));
+  roster.splice(0, roster.length, ...markLostWeek(roster, { week, table: weekTable, reportedOut }));
   const weekPoints = new Map<string, number>();
   for (const p of roster) weekPoints.set(p.name, weekFacts.points(p, teamOf(p)));
   for (const p of availableRos) weekPoints.set(p.name, weekFacts.points(p, p.team, true));

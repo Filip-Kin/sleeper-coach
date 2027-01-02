@@ -6,14 +6,15 @@
 // shows, any of them:
 //   - Sleeper lists him Out or Doubtful (review of 2026-10-31: RJ Harvey);
 //   - our own injury report rules him out this week;
-//   - the feed reads his week as zero although he has a game still to come
+//   - the feed reads his week as zero although he has a game this week
 //     (2027-01-01: Mike Evans, Questionable, WR20, cut for WR69 on a 0.0).
 //     The zero must be news, so it must disagree with the rest of his feed: he
 //     has a season projection, and his rest-of-season value is above zero (the
 //     feed still expects later weeks of him). A man at zero every week is not
 //     held, or a deep-bench scrub could never be cut. In the last scoring week
 //     the rest of the season is this week alone and cannot tell, so the season
-//     projection decides.
+//     projection decides. It holds after his kickoff too: a played man's row
+//     keeps its projection, so a zero there is still news.
 // Never a kicker or defense (their swap is the stream's), never a long
 // absence (IR, PUP, suspended: that feed is the real length, and holding him
 // would hold the seat for ever).
@@ -26,7 +27,6 @@ import { notPlaying, LAST_WEEK } from "./value.ts";
 import { SWAP_POSITIONS } from "./streaming.ts";
 import { byPlayerId, loadWeekProjections, tableIsUsable, type WeekProjection } from "./week-projections.ts";
 import { loadInjuryReports, reportedOutThisWeek } from "../data/injury-report.ts";
-import { weekSchedule } from "../sleeper/graphql.ts";
 import type { RailPlayer } from "./rails.ts";
 import type { ScoringSettings } from "../sleeper/types.ts";
 
@@ -37,20 +37,16 @@ export const LONG_ABSENCE = new Set(["IR", "PUP", "SUS", "COV", "NA", "DNR"]);
 /** What this week says about a man beyond his Sleeper tag. */
 export interface LostWeekEvidence {
   week: number;
-  now: number;
   /** This week's projection rows by player id. Not a usable table (tableIsUsable) = unknown. */
   table: ReadonlyMap<string, WeekProjection>;
-  /** This week's schedule; null = not read, so who has kicked off is unknown. */
-  games: readonly { away: string; home: string; startTime: number }[] | null;
   /** reportedOutThisWeek: the men a fresh report of ours rules out this week. */
   reportedOut: ReadonlyMap<string, unknown>;
 }
 
-/** The feed has his week at zero: a game, no bye, not kicked off. */
+/** The feed has his week at zero: a game, no bye. */
 function feedReadsZero(playerId: string, e: LostWeekEvidence): boolean {
   const r = e.table.get(playerId);
-  if (!r || !r.hasGame || r.onBye || r.points > 0 || !e.games) return false;
-  if (e.games.some((g) => g.startTime > 0 && g.startTime <= e.now && (g.away === r.team || g.home === r.team))) return false;
+  if (!r || !r.hasGame || r.onBye || r.points > 0) return false;
   return tableIsUsable(Array.from(e.table.values()));
 }
 
@@ -87,16 +83,15 @@ export async function loadReportedOutForCuts(week: number, now: number): Promise
   }
 }
 
-/** The evidence from the live week table, schedule and reports, for a caller
+/** The evidence from the live week table and reports, for a caller
  *  that has not already read them. A failed read is unknown, never zero. */
 export async function loadLostWeekEvidence(season: string, week: number, scoring: ScoringSettings, now = Date.now()): Promise<LostWeekEvidence> {
   const reportedOut = await loadReportedOutForCuts(week, now);
   try {
-    const [rows, games] = await Promise.all([loadWeekProjections(season, week, scoring), weekSchedule(season, week)]);
-    return { week, now, table: byPlayerId(rows), games, reportedOut };
+    return { week, table: byPlayerId(await loadWeekProjections(season, week, scoring)), reportedOut };
   } catch (err) {
-    console.error(`[lost-week] no week ${week} table or schedule: ${err instanceof Error ? err.message : String(err)}; only tags and reports hold a cut`);
-    return { week, now, table: new Map(), games: null, reportedOut };
+    console.error(`[lost-week] no week ${week} table: ${err instanceof Error ? err.message : String(err)}; only tags and reports hold a cut`);
+    return { week, table: new Map(), reportedOut };
   }
 }
 // #endregion

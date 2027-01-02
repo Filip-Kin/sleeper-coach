@@ -538,7 +538,7 @@ const PATH_RANK: Record<DropPath, number> = { "bench-slot": 0, "ir-stash": 1, dr
 // nobody. A drop path is considered ONLY for canDrop-allowed players, so the
 // protection rails (top-N, never-drop, the injured-returns stash) are never
 // bypassed. Returns paths best-delta first, no-drop winning ties.
-function evalPaths(incoming: AvailablePlayer, state: RosterState, cfg: WaiverConfig): PathEval[] {
+function evalPaths(incoming: AvailablePlayer, state: RosterState, cfg: WaiverConfig, notCut: (name: string) => boolean = () => false): PathEval[] {
   const paths: { path: DropPath; drop: string | null; reason: string; irStash?: string; upgradeOnly?: boolean; returnCut?: string | null }[] = [];
 
   // Every canDrop-ALLOWED player is a candidate drop. canDrop is the authority on
@@ -563,7 +563,7 @@ function evalPaths(incoming: AvailablePlayer, state: RosterState, cfg: WaiverCon
   const kept = keptFrom(incoming, state);
   const upgradeRails: RailConfig = { ...cfg.rails, protectTopN: 0 };
   for (const p of state.roster) {
-    if (kept.has(p.name.toLowerCase())) continue;
+    if (kept.has(p.name.toLowerCase()) || notCut(p.name)) continue;
     if (canDrop(p.name, state.roster, cfg.rails).allowed) {
       paths.push({ path: "drop", drop: p.name, reason: `drop ${p.name}` });
       continue;
@@ -820,7 +820,27 @@ export function planOne(
   };
   const best = paths.find(seatOk);
   if (!best) return skip("no seat: every way in leaves a return cut the move does not pay for");
-  return verdict(best);
+  const first = verdict(best);
+  // A man who has lost his week (lost-week.ts) reads near zero, so he is the
+  // cheapest drop and the first path. When the season does not back cutting
+  // him, that ends this way in, not the search: the paths are listed again
+  // with no such man as a drop (so the rails choose who is next as they would
+  // without him as a cut), and each one not measured against him is judged by
+  // the same verdict. None a move: the first answer and its reason stand.
+  // Only when he is the drop: a seat path measured against him cuts nobody,
+  // and its wait must not turn into a cut of somebody else.
+  const isMove = (m: WaiverMove): boolean => m.kind === "free-add" || m.kind === "waiver-claim";
+  const lost = (name: string | null): boolean => {
+    const p = name ? state.roster.find((q) => q.name === name) : undefined;
+    return !!p && lostWeek(p) !== null;
+  };
+  if (isMove(first) || !lost(best.drop)) return first;
+  for (const path of evalPaths(incoming, state, cfg, lost)) {
+    if (lost(path.against) || !seatOk(path)) continue;
+    const next = verdict(path);
+    if (isMove(next)) return next;
+  }
+  return first;
 
   function verdict(best: PathEval): WaiverMove {
   const { gain, starts, path, drop, benchGain, benchPerGame, seasonGain, seasonLineupGain, priorBenchGain, priorPerGame, priorLineupGain, against, newcomerSurplus } = best;
@@ -926,9 +946,10 @@ export function planOne(
   const claimSwap = drop !== null || path === "ir-stash" || laterSwap;
   // "Lost his week" is lost-week.ts: the tag, our report, or a feed week of
   // zero. In the last scoring week a stash has no return and so no later
-  // cost: its add is not held against the man it stashes, or it would wait
-  // for a re-rate that never comes (2027-01-02, McCaffrey Out).
-  const stashInLastWeek = state.weeksLeft === 1 && path === "ir-stash" && against === irStash;
+  // cost, whoever its add is measured against: nothing there is held, or it
+  // would wait for a re-rate that never comes (2027-01-02, McCaffrey and
+  // Smith Out).
+  const stashInLastWeek = state.weeksLeft === 1 && path === "ir-stash";
   const lostAgainst = againstPlayer && !stashInLastWeek ? lostWeek(againstPlayer) : null;
   const heldCut = lostAgainst !== null;
   const heldCutLineup = heldCut && (against === drop || laterCost.includes(against!));
