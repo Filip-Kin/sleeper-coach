@@ -31,6 +31,7 @@ import { chooseLegalForcedDrops } from "../analysis/reconcile-plan.ts";
 import { keptStarters } from "../analysis/roster-fit.ts";
 import { DEFAULT_FAIRNESS } from "../analysis/trade-fair.ts";
 import { loadValues, liveStatusFromRosters, toRail, weeksLeft, markSurplus } from "../analysis/value.ts";
+import { markLostWeek, loadReportedOutForCuts } from "../analysis/lost-week.ts";
 import { recordValues, priorValues, type PriorValues } from "../analysis/value-history.ts";
 import { DropIntentStore, decideIntent, type DropIntent } from "./drop-intent.ts";
 import { DropRefused } from "../league/drop-ledger.ts";
@@ -346,6 +347,11 @@ async function main(): Promise<void> {
   // A defense's id is its team code (the roster build above reads it the same way).
   const teamOfId = (id: string): string | undefined => liveStatus[id]?.team ?? ros.get(id)?.team ?? (/^[A-Z]{2,4}$/.test(id) ? id : undefined);
   const teamOf = (p: RailPlayer): string | undefined => teamOfId(p.playerId ?? "");
+  // Who of ours has lost his week from the one value (lost-week.ts): a swap
+  // against him holds to the season projection. Marked in place, so the
+  // stream and the plan read the same rows.
+  const reportedOut = await loadReportedOutForCuts(week, nowMs);
+  roster.splice(0, roster.length, ...markLostWeek(roster, { week, now: nowMs, table: weekTable, games: scheduleKnown ? thisWeekGames : null, reportedOut }));
   const weekPoints = new Map<string, number>();
   for (const p of roster) weekPoints.set(p.name, weekFacts.points(p, teamOf(p)));
   for (const p of availableRos) weekPoints.set(p.name, weekFacts.points(p, p.team, true));

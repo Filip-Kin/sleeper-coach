@@ -1,0 +1,212 @@
+// Replay of the free add of 2027-01-01 12:12 ET (week 17): Keenan Allen (WR69,
+// 107 on the season) added, Mike Evans (WR20, 222 on the season) dropped, as
+// "bench upgrade +10.8 ROS". Evans was Questionable, the feed had dropped his
+// week to 0 on 12-30, and the cut went through before his final tag (Out came
+// later). The rule that holds a man who has lost his week from the one value
+// read the Sleeper tag only (Out, Doubtful); a zero week for a man with a real
+// season projection is the same news (lost-week.ts).
+//
+// Sources, read on 2027-01-02: activity.jsonl (waiver-run 16:39Z, write-add
+// 17:12Z, write-starters 12-31, lineup-auto, manual-move), coach.db
+// value_history (12-31 and 01-01 values), the week table and season table
+// (season points, teams). Marked "assumed" where no record holds it.
+import { describe, expect, test } from "bun:test";
+import { planOne, planWaivers, landMove, DEFAULT_WAIVERS, type AvailablePlayer, type RosterState } from "./waivers.ts";
+import { lostWeek, markLostWeek, type LostWeekEvidence } from "./lost-week.ts";
+import { startableThisWeek, type WeekProjection } from "./week-projections.ts";
+import type { RailPlayer } from "./rails.ts";
+import type { Position } from "../sleeper/types.ts";
+import { swapMargins, cutWorth } from "../act/hand-cuts.ts";
+import { LAST_WEEK } from "./value.ts";
+
+const NOW = Date.parse("2027-01-01T16:39:15Z");
+const SLOTS = ["QB", "RB", "RB", "WR", "WR", "TE", "FLEX", "FLEX", "K", "DEF"];
+
+interface Man { id: string; name: string; position: Position; team: string; v1231: number; v0101: number; season: number; rank: number; status?: string }
+const man = (id: string, name: string, position: Position, team: string, v1231: number, v0101: number, season: number, rank: number, status?: string): Man =>
+  ({ id, name, position, team, v1231, v0101, season, rank, status });
+
+// The 16 of 2027-01-01 (today's roster less Allen plus Evans). Statuses other
+// than Evans (Questionable) and McCaffrey (Doubtful) are assumed blank or
+// Questionable; none was IR-eligible that run ("no rostered player is
+// IR-eligible right now"). Teams of the pool outside SF/CIN are assumed.
+const MINE: Man[] = [
+  man("13269", "Fernando Mendoza", "QB", "LV", 20.9, 20.7, 212.2, 28),
+  man("4046", "Patrick Mahomes", "QB", "KC", 20.2, 20.2, 286.7, 14),
+  man("8151", "Kenneth Walker III", "RB", "KC", 19.9, 19.9, 244, 11),
+  man("9224", "Chase Brown", "RB", "CIN", 13.7, 13.7, 255.2, 7),
+  man("4034", "Christian McCaffrey", "RB", "SF", 21.4, 0, 291, 3, "Doubtful"),
+  man("7543", "Travis Etienne Jr.", "RB", "NO", 10.1, 10.1, 207.7, 18),
+  man("13345", "Jonah Coleman", "RB", "DEN", 12.8, 12.8, 63.9, 59),
+  man("7569", "Nico Collins", "WR", "HOU", 13.5, 13.5, 262, 6),
+  man("11635", "Ladd McConkey", "WR", "LAC", 12.7, 12.7, 228.2, 14),
+  man("7525", "DeVonta Smith", "WR", "PHI", 12.3, 11.9, 229.2, 13),
+  man("2449", "Stefon Diggs", "WR", "WAS", 11.6, 11.4, 157.3, 52),
+  man("13670", "Harrison Wallace III", "WR", "ARI", 11.7, 11.8, 0, 541),
+  man("2216", "Mike Evans", "WR", "SF", 0, 0, 222.2, 20, "Questionable"),
+  man("10859", "Sam LaPorta", "TE", "DET", 9.9, 9.9, 196.5, 5),
+  man("7839", "Evan McPherson", "K", "CIN", 9.4, 9.4, 41.5, 10),
+  man("PIT", "Pittsburgh Steelers", "DEF", "PIT", 7.8, 7.8, 88, 11),
+];
+const ALLEN = man("1479", "Keenan Allen", "WR", "SF", 10.5, 10.8, 106.8, 69);
+const STARTERS = ["13269", "8151", "9224", "7569", "11635", "10859", "13345", "7525", "7839", "PIT"];
+/** CIN played Thursday night; nobody else of ours had kicked off. */
+const GAMES = [
+  { away: "CIN", home: "CLE", startTime: Date.parse("2027-01-01T01:15:00Z") }, // opponent assumed
+  { away: "PHI", home: "SF", startTime: Date.parse("2027-01-03T21:25:00Z") }, // time assumed
+];
+
+const row = (m: Man, points: number, extra: Partial<WeekProjection> = {}): WeekProjection => ({
+  playerId: m.id, name: m.name, position: m.position, team: m.team, opponent: null, gameId: `g-${m.team}`,
+  points, ptsPpr: points, injuryStatus: m.status ?? null, onBye: false, hasGame: true, stats: {}, ...extra,
+});
+/** The real rows of our men and Allen, padded to a usable table (assumed filler). */
+function table(over: Record<string, Partial<WeekProjection>> = {}): Map<string, WeekProjection> {
+  const rows = [...MINE, ALLEN].map((m) => row(m, m.v0101, over[m.id]));
+  for (let i = 0; i < 120; i++) rows.push(row(man(`f${i}`, `Filler ${i}`, "WR", "NYG", 5, 5, 50, 100), 5));
+  return new Map(rows.map((r) => [r.playerId, r]));
+}
+const evidence = (extra: Partial<LostWeekEvidence> = {}): LostWeekEvidence =>
+  ({ week: 17, now: NOW, table: table(), games: GAMES, reportedOut: new Map(), ...extra });
+
+const rail = (m: Man): RailPlayer => ({
+  playerId: m.id, name: m.name, position: m.position, points: m.v0101, priorPoints: m.v1231,
+  seasonPoints: m.season, seasonRank: m.rank, injuryStatus: m.status,
+});
+const allen = (extra: Partial<AvailablePlayer> = {}): AvailablePlayer =>
+  ({ ...rail(ALLEN), onWaivers: false, health: { state: "clear", why: "full practice, no designation" }, ...extra });
+
+/** The planner's state of 16:39Z as the live run builds it: the roster marked
+ *  by the shared helper. `marked: false` is a fixture that carries no flag. */
+function state(opts: { ev?: LostWeekEvidence; marked?: boolean; roster?: RailPlayer[]; weeksLeft?: number; openIrSlots?: number; week?: Record<string, number> } = {}): RosterState {
+  const ev = opts.ev ?? evidence();
+  const base = opts.roster ?? MINE.map(rail);
+  const roster = opts.marked === false ? base : markLostWeek(base, ev);
+  const weekPoints = new Map<string, number>(MINE.map((m) => [m.name, m.v0101]));
+  weekPoints.set("Keenan Allen", ALLEN.v0101);
+  for (const [n, v] of Object.entries(opts.week ?? {})) weekPoints.set(n, v);
+  const names = new Map(MINE.map((m) => [m.id, m.name]));
+  return {
+    roster, reserve: [], openBenchSlots: 0, openIrSlots: opts.openIrSlots ?? 2, startingSlots: SLOTS,
+    irEligible: (s) => ["IR", "PUP", "OUT", "SUS", "COV"].includes((s ?? "").trim().toUpperCase()),
+    currentStarters: STARTERS.map((id) => names.get(id)!), weeksLeft: opts.weeksLeft ?? 1, priorityFree: false,
+    weekPoints, weekLock: { slots: STARTERS.map((id) => names.get(id)!), begun: new Set(["Chase Brown", "Evan McPherson"]) },
+    canFill: startableThisWeek(ev.table as Map<string, WeekProjection>, GAMES, NOW),
+    prior: { day: "2026-12-31", weeksLeft: 1 }, healthRead: true, stashLocked: new Set(),
+  };
+}
+const evans = rail(MINE.find((m) => m.name === "Mike Evans")!);
+const barSeason = DEFAULT_WAIVERS.benchSwapMarginPerWeek * LAST_WEEK;
+
+describe("2027-01-01, week 17: Allen for Evans on a feed week of zero", () => {
+  test("the fixture is the case as filed: no flag, the planner drops Evans for Allen, +10.8 on the bench", () => {
+    expect(evans.seasonPoints! - ALLEN.season).toBeGreaterThan(barSeason);
+    const m = planOne(allen(), state({ marked: false }));
+    expect({ kind: m.kind, drop: m.drop, gain: m.gainPts, bench: m.benchGainPts }).toEqual({ kind: "free-add", drop: "Mike Evans", gain: 0, bench: 10.8 });
+  });
+
+  test("with the week's facts he is held: a wait for the re-rate", () => {
+    const m = planOne(allen(), state());
+    expect(m.kind).toBe("wait");
+    expect(m.reason).toContain("Tuesday re-rate");
+    expect(m.reason).toContain("Mike Evans's feed reads 0 for week 17 under a Questionable tag");
+  });
+
+  test("the day check does not hold him (0 on both days): the hold is the lost week alone", () => {
+    const s = state();
+    s.roster = s.roster.map((p) => ({ ...p, priorPoints: p.points }));
+    const m = planOne(allen({ priorPoints: ALLEN.v0101 }), s);
+    expect(m.kind).toBe("wait");
+    expect(m.reason).toContain("Tuesday re-rate");
+  });
+
+  test("the board files no add that cuts him, and on waivers no claim", () => {
+    expect(planWaivers([allen()], state()).filter((m) => m.kind !== "wait")).toEqual([]);
+    expect(planOne(allen({ onWaivers: true }), state()).kind).toBe("wait");
+  });
+
+  test("no one-week rental into his seat", () => {
+    const m = planOne(allen({ points: 20 }), state({ week: { "Keenan Allen": 20 } }));
+    expect(m.kind === "free-add" && m.drop === "Mike Evans").toBe(false);
+  });
+
+  test("a newcomer the season projection prefers by the bar is still the swap", () => {
+    const m = planOne(allen({ seasonPoints: evans.seasonPoints! + barSeason }), state());
+    expect({ kind: m.kind, drop: m.drop }).toEqual({ kind: "free-add", drop: "Mike Evans" });
+  });
+
+  test("the flag survives a landed move", () => {
+    const next = landMove([allen({ name: "Other Body", playerId: "x" })], state(), { add: "Other Body", drop: "Stefon Diggs", irStash: null, dropPath: "drop" }, false);
+    expect(next.state.roster.find((p) => p.name === "Mike Evans")!.lostWeek).toContain("reads 0");
+  });
+});
+
+describe("what is and is not a lost week", () => {
+  const blank = { ...evans, injuryStatus: undefined };
+  test("feed zero: a game still to come, a season projection, any tag", () => {
+    expect(lostWeek(evans, evidence())).toBe("Mike Evans's feed reads 0 for week 17 under a Questionable tag");
+    expect(lostWeek(blank, evidence())).toBe("Mike Evans's feed reads 0 for week 17 under no injury tag");
+  });
+  test("not on a bye, not once his team has kicked off, not with no row, no usable table or no schedule", () => {
+    expect(lostWeek(evans, evidence({ table: table({ "2216": { onBye: true, hasGame: false, gameId: null } }) }))).toBeNull();
+    expect(lostWeek(evans, evidence({ now: GAMES[1]!.startTime + 1 }))).toBeNull();
+    const t = table(); t.delete("2216");
+    expect(lostWeek(evans, evidence({ table: t }))).toBeNull();
+    expect(lostWeek(evans, evidence({ table: new Map([["2216", table().get("2216")!]]) }))).toBeNull();
+    expect(lostWeek(evans, evidence({ games: null }))).toBeNull();
+    expect(lostWeek(evans)).toBeNull();
+  });
+  test("never K or DEF, a long absence, or a man with no season projection", () => {
+    for (const p of [
+      { ...evans, position: "K" }, { ...evans, position: "DEF" }, { ...evans, injuryStatus: "IR" }, { ...evans, injuryStatus: "PUP" }, { ...evans, seasonPoints: 0 },
+    ]) expect(lostWeek(p, evidence())).toBeNull();
+  });
+  test("such a man is not held by the planner", () => {
+    const bye = planOne(allen(), state({ ev: evidence({ table: table({ "2216": { onBye: true, hasGame: false, gameId: null } }) }) }));
+    expect({ kind: bye.kind, drop: bye.drop }).toEqual({ kind: "free-add", drop: "Mike Evans" });
+    const played = planOne(allen(), state({ ev: evidence({ now: GAMES[1]!.startTime + 1 }) }));
+    expect({ kind: played.kind, drop: played.drop }).toEqual({ kind: "free-add", drop: "Mike Evans" });
+  });
+  test("our own report ruling him out this week holds him, whatever the feed reads", () => {
+    const ev = evidence({ table: table({ "2216": { points: 13.9 } }), reportedOut: new Map([["2216", null]]) });
+    expect(lostWeek(evans, ev)).toBe("our report rules Mike Evans out this week");
+    const m = planOne(allen(), state({ ev }));
+    expect(m.kind).toBe("wait");
+    expect(m.reason).toContain("our report rules Mike Evans out this week");
+  });
+  test("Out and Doubtful read as before, flag or none", () => {
+    expect(lostWeek({ ...evans, injuryStatus: "Out" })).toBe("Mike Evans is not playing now (Out) and his feed has lost the week");
+  });
+  test("the hand tool refuses the same swap", () => {
+    const dropRow = markLostWeek([evans], evidence())[0]!;
+    const worth = cutWorth({ row: dropRow, value: 0, seasonPoints: evans.seasonPoints!, prior: 0 });
+    const r = swapMargins({ targetValue: ALLEN.v0101, targetSeason: ALLEN.season, weeksLeft: 1, worth, unstable: lostWeek(dropRow) !== null });
+    expect(r.stableFails).toBe(true);
+  });
+});
+
+describe("the last scoring week: a stash costs nothing later", () => {
+  // 2027-01-02: McCaffrey Out, both IR seats free, every ir-stash add measured
+  // against him read "wait for the Tuesday re-rate". The earlier day is 01-01
+  // (McCaffrey already 0). Love's value is real; his season points are assumed.
+  const love = (): AvailablePlayer => ({
+    playerId: "love", name: "Jeremiyah Love", position: "RB", points: 11.4, priorPoints: 11.4, seasonPoints: 150, seasonRank: 30,
+    onWaivers: false, health: { state: "clear", why: "full practice" },
+  });
+  const roster = MINE.map((m) => rail({ ...m, v1231: m.v0101, status: m.name === "Christian McCaffrey" ? "Out" : m.status }));
+  test("week 17: the stash add goes", () => {
+    const m = planOne(love(), state({ roster }));
+    expect({ kind: m.kind, path: m.dropPath, stash: m.irStash, drop: m.drop }).toEqual({ kind: "free-add", path: "ir-stash", stash: "Christian McCaffrey", drop: null });
+  });
+  test("a week earlier it still waits", () => {
+    const s = state({ roster, weeksLeft: 2 });
+    s.prior = { day: "2027-01-01", weeksLeft: 2 };
+    const m = planOne(love(), s);
+    expect(m.kind).toBe("wait");
+    expect(m.reason).toContain("re-rate");
+  });
+  test("week 17: a swap that drops him is still held", () => {
+    const m = planOne(love(), state({ roster, openIrSlots: 0 }));
+    expect(m.kind === "free-add" && m.drop === "Christian McCaffrey").toBe(false);
+  });
+});

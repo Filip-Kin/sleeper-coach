@@ -13,6 +13,7 @@ import { loadRestOfSeason } from "../analysis/ros-projections.ts";
 import { evaluateTradeTwoSided } from "../analysis/trade-fair.ts";
 import { planWaivers, planOne } from "../analysis/waivers.ts";
 import { priorValues, type PriorValues } from "../analysis/value-history.ts";
+import { markLostWeek, loadLostWeekEvidence } from "../analysis/lost-week.ts";
 import { loadHealthReads, healthOf } from "../data/health-read.ts";
 import {
   classifyStarter,
@@ -1013,8 +1014,9 @@ async function buildIntent(week: number): Promise<IntentView> {
   const capacity = (league.roster_positions as string[]).filter((s) => s !== "IR" && s !== "TAXI").length;
   const reserveCount = ourView.reserve.length;
   const activeCount = ourView.active.length;
+  const lostEvidence = await loadLostWeekEvidence(config.season, week, league.scoring_settings);
   const state = {
-    roster: ourTradeRoster.map((p) => ({ ...p, priorPoints: priorOf(p.playerId) })),
+    roster: markLostWeek(ourTradeRoster.map((p) => ({ ...p, priorPoints: priorOf(p.playerId) })), lostEvidence),
     prior: prior ? { day: prior.day, weeksLeft: prior.weeksLeft } : null,
     healthRead: true,
     openBenchSlots: Math.max(0, capacity - activeCount),

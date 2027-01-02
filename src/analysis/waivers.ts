@@ -6,6 +6,8 @@ import { healthDoubt } from "./health.ts";
 import { byeAwareLineupTotal, depthInsurance, DEFAULT_FAIRNESS } from "./trade-fair.ts";
 import { chooseForcedDrops, keptStarters } from "./roster-fit.ts";
 import { SWAP_POSITIONS } from "./streaming.ts";
+import { lostWeek, LONG_ABSENCE } from "./lost-week.ts";
+export { LONG_ABSENCE };
 
 // The waiver engine, priced in WAIVER PRIORITY, not dollars.
 //
@@ -668,16 +670,6 @@ function evalPaths(incoming: AvailablePlayer, state: RosterState, cfg: WaiverCon
   return out.sort(order);
 }
 
-/** Statuses that are multi-week by definition: parked by the NFL, not a
- *  game-day designation. */
-export const LONG_ABSENCE = new Set(["IR", "PUP", "SUS", "COV", "NA", "DNR"]);
-/** Not playing on a game-day designation (Out, Doubtful): the one value has
- *  lost his week on news that the Tuesday re-rate will size. A long absence
- *  is already the real length; nothing is left to re-rate. */
-function gameDayOut(p: RailPlayer): boolean {
-  return notPlaying(p.injuryStatus) && !LONG_ABSENCE.has((p.injuryStatus ?? "").trim().toUpperCase());
-}
-
 // With no league flags only IR and PUP qualify. The live run always passes the
 // league's real flags through RosterState.irEligible.
 const NO_FLAGS: Settings = { num_teams: 0, playoff_teams: 0, playoff_week_start: 0, trade_deadline: 0, waiver_budget: 0, max_keepers: 0, disable_trades: 0 };
@@ -932,14 +924,20 @@ export function planOne(
   const againstPlayer = against ? state.roster.find((p) => p.name === against) ?? null : null;
   const laterSwap = path === "bench-slot" && state.openBenchSlots <= 1 && !!againstPlayer && laterCost.includes(againstPlayer.name);
   const claimSwap = drop !== null || path === "ir-stash" || laterSwap;
-  const heldCut = !!againstPlayer && !SWAP_POSITIONS.has(againstPlayer.position) && gameDayOut(againstPlayer);
+  // "Lost his week" is lost-week.ts: the tag, our report, or a feed week of
+  // zero. In the last scoring week a stash has no return and so no later
+  // cost: its add is not held against the man it stashes, or it would wait
+  // for a re-rate that never comes (2027-01-02, McCaffrey Out).
+  const stashInLastWeek = state.weeksLeft === 1 && path === "ir-stash" && against === irStash;
+  const lostAgainst = againstPlayer && !stashInLastWeek ? lostWeek(againstPlayer) : null;
+  const heldCut = lostAgainst !== null;
   const heldCutLineup = heldCut && (against === drop || laterCost.includes(against!));
   const unstable = held || heldCut;
   const unstableWhy = notPlaying(incoming.injuryStatus)
     ? `he is not playing now (${incoming.injuryStatus}) and the feed assumes his return`
     : doubt !== null
     ? `his health is in doubt (${doubt}) and the feed has not sized it`
-    : `${against} is not playing now (${againstPlayer?.injuryStatus}) and his feed has lost the week`;
+    : lostAgainst ?? "";
   const cutSeasonBar = cfg.benchSwapMarginPerWeek * LAST_WEEK;
   const cutSeasonClaimBar = cfg.benchClaimMarginPerWeek * LAST_WEEK;
   const seasonSwap = (!held || seasonGain >= cutSeasonBar) && (!heldCut || seasonGain >= cutSeasonBar);
@@ -1049,12 +1047,12 @@ export function planOne(
   // value on the roster and goes on the next move whatever this one does).
   // The seat's body is judged on the one value, so an Out season body reads
   // as a spent rental the week his feed loses his game (Harvey, 10-30): a
-  // skill-position body not playing now keeps his seat unless the season
+  // skill-position body who has lost his week keeps his seat unless the season
   // projection also puts him under the newcomer.
   // With history kept, a skill body is also a spent rental only if on the
   // earlier day too he was worth no more than the newcomer (the day check).
   const seatStable = (p: RailPlayer): boolean => SWAP_POSITIONS.has(p.position)
-    || ((!gameDayOut(p) || (p.seasonPoints ?? 0) <= (incoming.seasonPoints ?? 0))
+    || ((lostWeek(p) === null || (p.seasonPoints ?? 0) <= (incoming.seasonPoints ?? 0))
       && (state.prior === undefined || (state.prior !== null && p.priorPoints !== undefined && incoming.priorPoints !== undefined && p.priorPoints <= incoming.priorPoints)));
   const seatFree = laterCost.every((c) => (best.returning ?? []).includes(c) || c === cutFirst)
     && (!needsDrop || !!best.spare || (!!droppedPlayer && likeForLike(incoming.position, droppedPlayer.position) && droppedPlayer.points <= incoming.points && seatStable(droppedPlayer)));

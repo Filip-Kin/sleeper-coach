@@ -33,11 +33,12 @@ import { tokenGql, myRosterView, addFreeAgent, submitWaiverClaim, dropPlayers, u
 import { loadValues, liveStatusFromRosters, toRail, notPlaying, markSurplus, surplusNewcomer, DEPTH_CAP, type PlayerValue } from "../analysis/value.ts";
 import { DEFAULT_RAILS, canDrop } from "../analysis/rails.ts";
 import { SWAP_POSITIONS } from "../analysis/streaming.ts";
+import { lostWeek, markLostWeek, loadLostWeekEvidence } from "../analysis/lost-week.ts";
 import { handLegalCuts, secondDay, cutWorth, swapGain, swapMargins } from "./hand-cuts.ts";
 import { recordValues, priorValues, type PriorValues } from "../analysis/value-history.ts";
 import { bestLineup } from "../analysis/trade.ts";
 import { loadWeekFacts } from "../analysis/week-projections.ts";
-import { weekLineupGain, weekLockOf, stashCandidates, LONG_ABSENCE } from "../analysis/waivers.ts";
+import { weekLineupGain, weekLockOf, stashCandidates } from "../analysis/waivers.ts";
 import { irEligible, staleReserve, kickoffLockedNames } from "../sleeper/rules.ts";
 import { byeWeek } from "../data/byes.ts";
 import { healthHold, type Health } from "../analysis/health.ts";
@@ -115,7 +116,8 @@ const fmt = (v: PlayerValue | undefined, id: string): string => v
   : `${id.padEnd(24)} (no value)`;
 
 // The picture, live.
-const rail = markSurplus(view.active.map((e) => { const v = values.get(e.playerId); return v ? toRail(v, { bye: byeWeek(v.team) ?? undefined }) : { playerId: e.playerId, name: e.name, position: e.position, points: 0 }; }));
+const lostEvidence = await loadLostWeekEvidence(state.season || config.season, week, league.scoring_settings);
+const rail = markLostWeek(markSurplus(view.active.map((e) => { const v = values.get(e.playerId); return v ? toRail(v, { bye: byeWeek(v.team) ?? undefined }) : { playerId: e.playerId, name: e.name, position: e.position, points: 0 }; })), lostEvidence);
 // Every committed man (pending-claims.ts): the drop of a pending claim and
 // each leg we give in a live trade of ours (an open offer, or an accepted
 // trade in review). Neither is a cut, a stash, or a body who fills a slot.
@@ -263,9 +265,9 @@ switch (cmd) {
       // swap must hold on the full-season projection too, by the same bar.
       // An unlisted drop (season 0) is unknown, not zero: the check fails (waivers.ts lineupDelta).
       // The same check on the cut (waivers.ts verdict, 2026-10-31): a drop
-      // who is not playing now has lost his week from the one value (Harvey
-      // for Coleman, 10-30), so the swap must hold on the season too. Never
-      // a kicker or defense: his swap is the stream's.
+      // who has lost his week from the one value (lost-week.ts: Harvey for
+      // Coleman, 10-30; Evans for Allen, 01-01) means the swap must hold on
+      // the season too. Never a kicker or defense: his swap is the stream's.
       // The health read (waivers.ts THE HEALTH READ): a newcomer with a
       // designation, a missed practice or an injury in his last game is held
       // like one not playing; a season-over or unread newcomer is refused.
@@ -283,7 +285,7 @@ switch (cmd) {
       console.log(`health: ${!healthBound ? "not bound (a stream cover swap, a kicker or defense cut, or a defense newcomer)" : hold ? `${hold.kind}: ${hold.why}` : `clear (${health!.why})`}`);
       const unstableSide = notPlaying(target.injuryStatus) ? `${target.name} is ${target.injuryStatus} (the feed assumes his return)`
         : hold?.kind === "doubt" ? `${target.name}'s health is in doubt (${hold.why}) and the feed has not sized it`
-        : !SWAP_POSITIONS.has(drop.position) && notPlaying(drop.injuryStatus) && !LONG_ABSENCE.has((drop.injuryStatus ?? "").toUpperCase()) ? `${drop.name} is ${drop.injuryStatus} (his feed has lost the week)` : null;
+        : lostWeek(rail.find((p) => p.playerId === drop.playerId) ?? toRail(drop));
       const { seasonWk, stableFails } = swapMargins({ targetValue: target.value, targetSeason: target.seasonPoints, weeksLeft: target.weeksLeft, worth: dropWorth, unstable: unstableSide !== null });
       if (unstableSide) console.log(`stable check: ${unstableSide}; season ${Math.round(target.seasonPoints)} vs ${Math.round(dropWorth.seasonPoints)} = ${seasonWk >= 0 ? "+" : ""}${seasonWk}/wk over the season`);
       // The week wait (waivers.ts verdict): a swap that lowers this week's

@@ -54,6 +54,9 @@ export interface RailPlayer {
    *  slots on Sunday for +9.8 season points. */
   weekLocked?: boolean;
   injuryStatus?: string; // Sleeper injury_status, if any
+  /** Why he has lost this week from the one value (lost-week.ts
+   *  markLostWeek): the feed reads zero, or our report rules him out. */
+  lostWeek?: string;
   returnsBeforePlayoffs?: boolean; // hurt but expected back before week 16
   /** Full-season projection: the talent signal, the tie-break behind `points`. */
   seasonPoints?: number;
